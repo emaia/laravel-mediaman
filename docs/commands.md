@@ -126,7 +126,7 @@ Source and target directories come from the bound resolver's `directoryForKey()`
 without moving anything when the resolver does not implement `RotatesDirectories`, and refuses individual media whose
 layout it cannot move safely: `directoryForKey()` disagreeing with `directory()`, unsafe or overlapping paths, or
 variant paths other than the default `{directory}/conversions/{conversion}` and `{directory}/responsive`. Layouts
-that do not depend on the key are reported as unchanged. See
+that do not depend on the key are reported as unchanged once their variant paths pass the same check. See
 [API → Maintenance capabilities](api.md#maintenance-capabilities).
 
 Responsive generation versioning must be disabled before rotation because a generation can start between filesystem

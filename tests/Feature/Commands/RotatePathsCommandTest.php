@@ -612,6 +612,55 @@ it('refuses variant layouts that rotating the media directory cannot preserve', 
     ],
 ]);
 
+it('refuses key-dependent variant paths even when the media directory ignores the key', function (Closure $resolver, string $message) {
+    [$oldKey, $newKey] = rotatePathsKeyPair();
+    app(ConversionRegistry::class)->register('thumb', fn ($image) => $image);
+    app()->instance(MediaResolver::class, $resolver());
+
+    Config::set('app.key', $oldKey);
+    $media = uploadForTenant(null);
+    Config::set('app.key', $newKey);
+
+    $this->artisan('mediaman:rotate-paths', ['--old-key' => $oldKey, '--force' => true])
+        ->expectsOutputToContain($message)
+        ->expectsOutputToContain('Unsupported layout: 1')
+        ->doesntExpectOutputToContain('Unchanged paths')
+        ->assertExitCode(1);
+
+    expect($media->fresh()->custom_properties)->toBe($media->custom_properties);
+})->with([
+    'responsive' => [
+        fn () => new class extends DefaultMediaResolver
+        {
+            public function directoryForKey(Media $media, string $appKey): string
+            {
+                return 'media/'.$media->getKey();
+            }
+
+            public function pathForResponsive(Media $media): string
+            {
+                return $this->directory($media).'/responsive-'.substr(md5((string) config('app.key')), 0, 8);
+            }
+        },
+        'responsive variant path',
+    ],
+    'conversion' => [
+        fn () => new class extends DefaultMediaResolver
+        {
+            public function directoryForKey(Media $media, string $appKey): string
+            {
+                return 'media/'.$media->getKey();
+            }
+
+            public function pathForConversion(Media $media, string $conversion): string
+            {
+                return $this->directory($media).'/conversions-'.substr(md5((string) config('app.key')), 0, 8).'/'.$conversion;
+            }
+        },
+        'conversion [thumb] path',
+    ],
+]);
+
 it('refuses unsafe or overlapping rotation paths', function (Closure $directoryForKey, string $message) {
     [$oldKey, $newKey] = rotatePathsKeyPair();
 

@@ -334,16 +334,9 @@ class RotatePathsCommand extends Command
             }
         }
 
-        if ($old === $new) {
-            return ['old' => $old, 'new' => $new, 'responsive' => ''];
-        }
-
-        if (str_starts_with($old.'/', $new.'/') || str_starts_with($new.'/', $old.'/')) {
-            return "old [$old] and new [$new] directories overlap.";
-        }
-
         // Variant paths take no key, so their suffix under the old key is unknowable; only the
-        // default constant suffixes are guaranteed to survive moving the directory tree.
+        // default constant suffixes are guaranteed to survive moving the directory tree. Checked
+        // before the unchanged shortcut: a key-independent directory may still hold key-dependent variants.
         if ($resolver->pathForResponsive($media) !== $new.'/'.Media::RESPONSIVE_DIR) {
             return 'the resolver customizes the responsive variant path; only {directory}/'.Media::RESPONSIVE_DIR
                 .' can be rotated, move these variants manually.';
@@ -356,6 +349,14 @@ class RotatePathsCommand extends Command
                 return "the resolver customizes the conversion [$conversion] path; only {directory}/"
                     .Media::CONVERSIONS_DIR.'/{conversion} can be rotated, move these variants manually.';
             }
+        }
+
+        if ($old === $new) {
+            return ['old' => $old, 'new' => $new, 'responsive' => Media::RESPONSIVE_DIR];
+        }
+
+        if (str_starts_with($old.'/', $new.'/') || str_starts_with($new.'/', $old.'/')) {
+            return "old [$old] and new [$new] directories overlap.";
         }
 
         return ['old' => $old, 'new' => $new, 'responsive' => Media::RESPONSIVE_DIR];

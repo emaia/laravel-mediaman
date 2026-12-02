@@ -37,7 +37,7 @@ No database migration. `DefaultMediaResolver` paths, URLs and filenames are unch
 
   A subclass that overrides only `directory()` keeps working for uploads and URLs, but rotation now refuses its media with an explicit error instead of reporting them as missing and exiting successfully.
 - Resolvers that implement `MediaResolver` directly must also implement `RotatesDirectories` to use the command; otherwise it exits with `1` before touching files.
-- Media whose conversion or responsive paths differ from the default `{directory}/conversions/{conversion}` and `{directory}/responsive` are refused and must be moved manually: those methods take no key, so the command cannot tell where the variants were stored under the previous one. Key-independent layouts are reported as unchanged.
+- Media whose conversion or responsive paths differ from the default `{directory}/conversions/{conversion}` and `{directory}/responsive` are refused and must be moved manually: those methods take no key, so the command cannot tell where the variants were stored under the previous one. Key-independent layouts are reported as unchanged once their variant paths pass the same check.
 - Soft-deleted media are now rotated too, so restoring them after a rotation finds their files.
 
 ---
