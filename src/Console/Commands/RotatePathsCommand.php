@@ -313,7 +313,7 @@ class RotatePathsCommand extends Command
 
     /**
      * Resolve the media directory under both keys, or explain why moving it is unsafe.
-     * Variants must live under the media directory, since only that tree is moved.
+     * Variants must keep the default suffixes under the media directory, since only that tree is moved.
      *
      * @return array{old: string, new: string, responsive: string}|string
      */
@@ -342,19 +342,23 @@ class RotatePathsCommand extends Command
             return "old [$old] and new [$new] directories overlap.";
         }
 
-        $responsive = $resolver->pathForResponsive($media);
-
-        if (! str_starts_with($responsive, $new.'/')) {
-            return 'the resolver keeps responsive variants outside its directory; move them manually.';
+        // Variant paths take no key, so their suffix under the old key is unknowable; only the
+        // default constant suffixes are guaranteed to survive moving the directory tree.
+        if ($resolver->pathForResponsive($media) !== $new.'/'.Media::RESPONSIVE_DIR) {
+            return 'the resolver customizes the responsive variant path; only {directory}/'.Media::RESPONSIVE_DIR
+                .' can be rotated, move these variants manually.';
         }
 
         foreach (array_keys(app(ConversionRegistry::class)->all()) as $conversion) {
-            if (! str_starts_with($resolver->pathForConversion($media, (string) $conversion), $new.'/')) {
-                return "the resolver keeps conversion [$conversion] outside its directory; move it manually.";
+            $expected = $new.'/'.Media::CONVERSIONS_DIR.'/'.$conversion;
+
+            if ($resolver->pathForConversion($media, (string) $conversion) !== $expected) {
+                return "the resolver customizes the conversion [$conversion] path; only {directory}/"
+                    .Media::CONVERSIONS_DIR.'/{conversion} can be rotated, move these variants manually.';
             }
         }
 
-        return ['old' => $old, 'new' => $new, 'responsive' => substr($responsive, strlen($new) + 1)];
+        return ['old' => $old, 'new' => $new, 'responsive' => Media::RESPONSIVE_DIR];
     }
 
     private function isSafeDirectory(string $directory): bool

@@ -125,7 +125,8 @@ Source and target directories come from the bound resolver's `directoryForKey()`
 (`tenants/{tenant}/{id}-{hash}`) rotate like the default one, soft-deleted media included. The command exits with `1`
 without moving anything when the resolver does not implement `RotatesDirectories`, and refuses individual media whose
 layout it cannot move safely: `directoryForKey()` disagreeing with `directory()`, unsafe or overlapping paths, or
-variants stored outside the media directory. Layouts that do not depend on the key are reported as unchanged. See
+variant paths other than the default `{directory}/conversions/{conversion}` and `{directory}/responsive`. Layouts
+that do not depend on the key are reported as unchanged. See
 [API → Maintenance capabilities](api.md#maintenance-capabilities).
 
 Responsive generation versioning must be disabled before rotation because a generation can start between filesystem

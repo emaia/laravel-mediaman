@@ -429,7 +429,7 @@ Derive the directory from data persisted on the media (here, a custom property s
 - **`RecognizesMediaDirectories`** (optional) narrows that further: `mediaDirectoryOf()` returns the media directory containing a path, or `null` for files that are not media (exports, logos, caches). Only paths inside a returned directory can be flagged. Without it, every file under a claimed root that no media owns is an orphan.
 - **`RotatesDirectories`** (implemented by `DefaultMediaResolver`) lets `mediaman:rotate-paths` resolve the directory under the previous `APP_KEY`. The command refuses resolvers without it, and media whose `directoryForKey()` under the current key differs from `directory()` — the symptom of a subclass that overrides only `directory()`. A layout that ignores the key returns the same directory for both keys and is reported as unchanged.
 
-Rotation moves the whole media directory on each disk the media uses, so conversion and responsive paths must stay under `directory()`; media whose variants live elsewhere are refused and must be moved manually.
+Rotation moves the whole media directory on each disk the media uses. `pathForConversion()` and `pathForResponsive()` take no key, so the command only rotates media whose variants keep the default `{directory}/conversions/{conversion}` and `{directory}/responsive` paths; media with customized variant paths are refused and must be moved manually.
 
 Bind it in `config/mediaman.php`:
 

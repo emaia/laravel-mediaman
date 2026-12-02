@@ -12,7 +12,7 @@ All notable changes to `emaia/laravel-mediaman` will be documented in this file.
 
 ### Changed
 
-- `mediaman:rotate-paths` resolves source and target directories through the bound resolver, so prefixed and nested layouts rotate. It refuses resolvers without `RotatesDirectories`, media whose `directoryForKey()` disagrees with `directory()`, unsafe or overlapping paths, and variants stored outside the media directory; key-independent layouts are reported as unchanged.
+- `mediaman:rotate-paths` resolves source and target directories through the bound resolver, so prefixed and nested layouts rotate. It refuses resolvers without `RotatesDirectories`, media whose `directoryForKey()` disagrees with `directory()`, unsafe or overlapping paths, and customized conversion or responsive paths; key-independent layouts are reported as unchanged.
 - `mediaman:clean` and `mediaman:rotate-paths` read media through the configured model without global scopes, so soft-deleted media keep their files protected and are rotated along with the rest.
 - `DefaultMediaResolver::isManagedDirectory()` recognizes UUID and ULID keyed directories.
 

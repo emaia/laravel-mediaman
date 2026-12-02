@@ -1,5 +1,6 @@
 <?php
 
+use Emaia\MediaMan\ConversionRegistry;
 use Emaia\MediaMan\MediaUploader;
 use Emaia\MediaMan\Models\Media;
 use Emaia\MediaMan\Resolvers\DefaultMediaResolver;
@@ -558,27 +559,58 @@ it('treats a key-independent layout as nothing to move', function () {
     expect($media->fresh()->custom_properties)->toBe($media->custom_properties);
 });
 
-it('refuses layouts that keep variants outside the media directory', function () {
+it('refuses variant layouts that rotating the media directory cannot preserve', function (Closure $resolver, string $message) {
     [$oldKey, $newKey] = rotatePathsKeyPair();
-    app()->instance(MediaResolver::class, new class extends DefaultMediaResolver
-    {
-        public function pathForResponsive(Media $media): string
-        {
-            return 'responsive/'.$media->getKey();
-        }
-    });
+    app(ConversionRegistry::class)->register('thumb', fn ($image) => $image);
+    app()->instance(MediaResolver::class, $resolver());
 
     Config::set('app.key', $oldKey);
     $media = uploadForTenant(null);
     $oldDir = $media->getDirectory();
+    $oldResponsive = app(MediaResolver::class)->pathForResponsive($media);
+    Storage::disk($media->disk)->put($oldResponsive.'/photo_320w.webp', 'webp');
     Config::set('app.key', $newKey);
 
     $this->artisan('mediaman:rotate-paths', ['--old-key' => $oldKey, '--force' => true])
-        ->expectsOutputToContain('keeps responsive variants outside its directory')
+        ->expectsOutputToContain($message)
+        ->expectsOutputToContain('Unsupported layout: 1')
         ->assertExitCode(1);
 
-    expect(Storage::disk($media->disk)->exists($oldDir))->toBeTrue();
-});
+    expect(Storage::disk($media->disk)->exists($oldDir.'/'.$media->file_name))->toBeTrue()
+        ->and(Storage::disk($media->disk)->exists($oldResponsive.'/photo_320w.webp'))->toBeTrue()
+        ->and($media->fresh()->custom_properties)->toBe($media->custom_properties);
+})->with([
+    'responsive outside the directory' => [
+        fn () => new class extends DefaultMediaResolver
+        {
+            public function pathForResponsive(Media $media): string
+            {
+                return 'responsive/'.$media->getKey();
+            }
+        },
+        'responsive variant path',
+    ],
+    'key-dependent responsive suffix' => [
+        fn () => new class extends DefaultMediaResolver
+        {
+            public function pathForResponsive(Media $media): string
+            {
+                return $this->directory($media).'/responsive-'.substr(md5((string) config('app.key')), 0, 8);
+            }
+        },
+        'responsive variant path',
+    ],
+    'custom conversion suffix' => [
+        fn () => new class extends DefaultMediaResolver
+        {
+            public function pathForConversion(Media $media, string $conversion): string
+            {
+                return $this->directory($media).'/thumbs/'.$conversion;
+            }
+        },
+        'conversion [thumb] path',
+    ],
+]);
 
 it('refuses unsafe or overlapping rotation paths', function (Closure $directoryForKey, string $message) {
     [$oldKey, $newKey] = rotatePathsKeyPair();
