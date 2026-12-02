@@ -4,6 +4,10 @@ All notable changes to `emaia/laravel-mediaman` will be documented in this file.
 
 ## [Unreleased]
 
+## [3.3.0] — 2026-12-02
+
+Lets `mediaman:clean` and `mediaman:rotate-paths` maintain custom resolver layouts safely, with opt-in resolver capabilities and an in-progress upload guard. See [UPGRADING.md](https://github.com/emaia/laravel-mediaman/blob/main/UPGRADING.md#from-v32-to-v33) for the observable command changes.
+
 ### Added
 
 - `RotatesDirectories` resolver capability: `directoryForKey()` resolves a media directory under any `APP_KEY`. `DefaultMediaResolver` implements it and builds `directory()` on top of it.
@@ -12,7 +16,7 @@ All notable changes to `emaia/laravel-mediaman` will be documented in this file.
 
 ### Changed
 
-- `mediaman:rotate-paths` resolves source and target directories through the bound resolver, so prefixed and nested layouts rotate. It refuses resolvers without `RotatesDirectories`, media whose `directoryForKey()` disagrees with `directory()`, unsafe or overlapping paths, and customized conversion or responsive paths; key-independent layouts are reported as unchanged.
+- `mediaman:rotate-paths` resolves source and target directories through the bound resolver, so prefixed and nested layouts rotate. It refuses resolvers without `RotatesDirectories`, media whose `directoryForKey()` disagrees with `directory()`, unsafe or overlapping paths, and customized conversion or responsive paths; key-independent layouts are reported as unchanged once their variant paths pass the same check.
 - `mediaman:clean` and `mediaman:rotate-paths` read media through the configured model without global scopes, so soft-deleted media keep their files protected and are rotated along with the rest.
 - `DefaultMediaResolver::isManagedDirectory()` recognizes UUID and ULID keyed directories.
 
@@ -20,6 +24,8 @@ All notable changes to `emaia/laravel-mediaman` will be documented in this file.
 
 - `mediaman:clean` reports files it fails to delete and exits with `1` instead of counting them as deleted.
 - `mediaman:rotate-paths` no longer reports success after skipping media stored outside the default top-level layout.
+
+**Full Changelog**: https://github.com/emaia/laravel-mediaman/compare/v3.2.1...v3.3.0
 
 ## [3.2.1] — 2026-12-02
 
