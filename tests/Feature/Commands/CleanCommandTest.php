@@ -24,6 +24,12 @@ it('reports no orphans when everything is clean', function () {
         ->assertExitCode(0);
 });
 
+it('reports nothing to scan when no media exists', function () {
+    $this->artisan('mediaman:clean', ['--force' => true])
+        ->expectsOutputToContain('No disks to scan.')
+        ->assertExitCode(0);
+});
+
 it('detects orphaned files on disk without a media record', function () {
     Storage::fake('orphan-disk');
     $orphan = '999-'.str_repeat('a', 32);

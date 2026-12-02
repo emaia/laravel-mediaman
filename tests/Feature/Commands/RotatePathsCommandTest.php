@@ -691,6 +691,8 @@ it('refuses unsafe or overlapping rotation paths', function (Closure $directoryF
     'traversal' => [fn (string $new) => '../'.$new, 'unsafe directory'],
     'absolute' => [fn (string $new) => '/'.$new, 'unsafe directory'],
     'empty segment' => [fn (string $new) => 'a//'.$new, 'unsafe directory'],
+    'empty' => [fn (string $new) => '', 'unsafe directory'],
+    'backslash' => [fn (string $new) => 'a\\'.$new, 'unsafe directory'],
     'inside new' => [fn (string $new) => $new.'/old', 'overlap'],
 ]);
 
