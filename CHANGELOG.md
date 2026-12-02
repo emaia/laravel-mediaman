@@ -4,6 +4,11 @@ All notable changes to `emaia/laravel-mediaman` will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- `mediaman:clean` no longer flags valid media nested under a shared root claimed by `isManagedDirectory()` (such as `tenants/{tenant}/{id}-{hash}`) as orphans. Files are now matched against whole media directories on path-segment boundaries, so `--force` deletes only directories no media owns.
+- The tenant resolver examples resolve the directory from persisted media data instead of the request-bound `tenant()` helper, which is unavailable to artisan commands and queued jobs.
+
 ## [3.2.0] — 2026-08-19
 
 Adds immutable-safe conversion generation paths with signed manifests, lifecycle coordination, and retention-aware pruning.
