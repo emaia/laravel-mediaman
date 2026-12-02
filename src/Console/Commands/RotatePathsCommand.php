@@ -2,8 +2,11 @@
 
 namespace Emaia\MediaMan\Console\Commands;
 
+use Emaia\MediaMan\ConversionRegistry;
 use Emaia\MediaMan\Conversions\ConversionGenerationConfig;
 use Emaia\MediaMan\Models\Media;
+use Emaia\MediaMan\Resolvers\MediaResolver;
+use Emaia\MediaMan\Resolvers\RotatesDirectories;
 use Emaia\MediaMan\ResponsiveImages\ResponsiveGenerationConfig;
 use Emaia\MediaMan\ResponsiveImages\ResponsiveImageGenerator;
 use Illuminate\Console\Command;
@@ -63,6 +66,19 @@ class RotatePathsCommand extends Command
             return self::FAILURE;
         }
 
+        $resolver = app(MediaResolver::class);
+
+        if (! $resolver instanceof RotatesDirectories) {
+            $this->error(sprintf(
+                'The bound MediaResolver [%s] does not implement %s, so the previous paths cannot be resolved. '
+                .'Implement directoryForKey() (see docs/api.md → MediaResolver) and retry.',
+                $resolver::class,
+                RotatesDirectories::class,
+            ));
+
+            return self::FAILURE;
+        }
+
         $dryRun = ! $this->option('force');
 
         if ($dryRun) {
@@ -72,7 +88,9 @@ class RotatePathsCommand extends Command
         $modelClass = config('mediaman.models.media', Media::class);
         /** @var Media $model */
         $model = new $modelClass;
-        $query = $model->newQuery();
+        // Soft-deleted and globally scoped media keep their files; leaving them
+        // behind would break them on restore.
+        $query = $model->newQueryWithoutScopes();
 
         if (($id = $this->option('media')) !== null) {
             if ($id === '') {
@@ -101,11 +119,32 @@ class RotatePathsCommand extends Command
         $skippedConflict = 0;
         $blockedVersioned = 0;
         $moveFailures = 0;
+        $unchanged = 0;
+        $unsupported = 0;
 
         $query->lazy(100)->each(function (Media $media) use (
-            $oldKey, $currentKey, $dryRun, $generationConfig,
-            &$renamed, &$skippedAlreadyMigrated, &$skippedMissing, &$skippedDeleted, &$skippedConflict, &$blockedVersioned, &$moveFailures
+            $resolver, $oldKey, $currentKey, $dryRun, $generationConfig,
+            &$renamed, &$skippedAlreadyMigrated, &$skippedMissing, &$skippedDeleted, &$skippedConflict, &$blockedVersioned, &$moveFailures,
+            &$unchanged, &$unsupported
         ) {
+            // Plan before claiming, so refused and key-independent media are never written to.
+            $plan = $this->planRotation($media, $resolver, $oldKey, (string) $currentKey);
+
+            if (is_string($plan)) {
+                $this->error("  Media {$media->getKey()}: $plan");
+                $unsupported++;
+
+                return;
+            }
+
+            ['old' => $oldDir, 'new' => $newDir, 'responsive' => $responsiveDir] = $plan;
+
+            if ($oldDir === $newDir) {
+                $unchanged++;
+
+                return;
+            }
+
             $claim = $dryRun ? null : $this->claimRotation($media, $generationConfig);
             $rotationToken = $claim['token'] ?? null;
 
@@ -131,20 +170,13 @@ class RotatePathsCommand extends Command
             }
 
             try {
-                $oldDir = $media->getKey().'-'.md5($media->getKey().$oldKey);
-                $newDir = $media->getKey().'-'.md5($media->getKey().$currentKey);
-
-                if ($oldDir === $newDir) {
-                    return;
-                }
-
                 $disks = $this->resolveMediaDisks($media);
                 $availableDisks = [];
 
                 foreach ($disks as $diskName) {
                     try {
                         $markers = array_filter(
-                            Storage::disk($diskName)->allFiles($oldDir.'/'.Media::RESPONSIVE_DIR),
+                            Storage::disk($diskName)->allFiles($oldDir.'/'.$responsiveDir),
                             fn (string $path) => str_starts_with(
                                 basename($path),
                                 ResponsiveImageGenerator::IN_PROGRESS_MARKER,
@@ -245,6 +277,10 @@ class RotatePathsCommand extends Command
             $this->line("Missing on disk:  $skippedMissing");
         }
 
+        if ($unchanged > 0) {
+            $this->line("Unchanged paths:  $unchanged");
+        }
+
         if ($skippedDeleted > 0) {
             $this->line("Deleted records:  $skippedDeleted");
         }
@@ -261,14 +297,79 @@ class RotatePathsCommand extends Command
             $this->error("Move failures: $moveFailures");
         }
 
+        if ($unsupported > 0) {
+            $this->error("Unsupported layout: $unsupported");
+        }
+
         if ($dryRun && $renamed > 0) {
             $this->newLine();
             $this->comment('Re-run with --force to apply the moves.');
         }
 
-        return $blockedVersioned > 0 || $moveFailures > 0 || $skippedConflict > 0
+        return $blockedVersioned > 0 || $moveFailures > 0 || $skippedConflict > 0 || $unsupported > 0
             ? self::FAILURE
             : self::SUCCESS;
+    }
+
+    /**
+     * Resolve the media directory under both keys, or explain why moving it is unsafe.
+     * Variants must live under the media directory, since only that tree is moved.
+     *
+     * @return array{old: string, new: string, responsive: string}|string
+     */
+    private function planRotation(Media $media, MediaResolver&RotatesDirectories $resolver, string $oldKey, string $currentKey): array|string
+    {
+        $current = $resolver->directory($media);
+        $old = $resolver->directoryForKey($media, $oldKey);
+        $new = $resolver->directoryForKey($media, $currentKey);
+
+        if ($new !== $current) {
+            return "the resolver's directoryForKey() does not match directory() for the current key ([$new] vs [$current]). "
+                .'Override directoryForKey() instead of directory().';
+        }
+
+        foreach ([$old, $new] as $directory) {
+            if (! $this->isSafeDirectory($directory)) {
+                return "unsafe directory [$directory] resolved for rotation.";
+            }
+        }
+
+        if ($old === $new) {
+            return ['old' => $old, 'new' => $new, 'responsive' => ''];
+        }
+
+        if (str_starts_with($old.'/', $new.'/') || str_starts_with($new.'/', $old.'/')) {
+            return "old [$old] and new [$new] directories overlap.";
+        }
+
+        $responsive = $resolver->pathForResponsive($media);
+
+        if (! str_starts_with($responsive, $new.'/')) {
+            return 'the resolver keeps responsive variants outside its directory; move them manually.';
+        }
+
+        foreach (array_keys(app(ConversionRegistry::class)->all()) as $conversion) {
+            if (! str_starts_with($resolver->pathForConversion($media, (string) $conversion), $new.'/')) {
+                return "the resolver keeps conversion [$conversion] outside its directory; move it manually.";
+            }
+        }
+
+        return ['old' => $old, 'new' => $new, 'responsive' => substr($responsive, strlen($new) + 1)];
+    }
+
+    private function isSafeDirectory(string $directory): bool
+    {
+        if ($directory === '' || str_contains($directory, '\\')) {
+            return false;
+        }
+
+        foreach (explode('/', $directory) as $segment) {
+            if ($segment === '' || $segment === '.' || $segment === '..') {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** @return array{status: self::CLAIMED|self::BLOCKED|self::MISSING, token: string|null} */

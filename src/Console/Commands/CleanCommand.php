@@ -5,15 +5,20 @@ namespace Emaia\MediaMan\Console\Commands;
 use Emaia\MediaMan\ConversionRegistry;
 use Emaia\MediaMan\Models\Media;
 use Emaia\MediaMan\Resolvers\MediaResolver;
+use Emaia\MediaMan\Resolvers\RecognizesMediaDirectories;
 use Illuminate\Console\Command;
+use Illuminate\Contracts\Filesystem\Filesystem;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Storage;
 use InvalidArgumentException;
+use Throwable;
 
 class CleanCommand extends Command
 {
     protected $signature = 'mediaman:clean
                             {--force : Actually delete orphaned files on disk (DB records are never auto-deleted)}
-                            {--disk= : Specific disk to scan (when omitted, all used disks are scanned)}';
+                            {--disk= : Specific disk to scan (when omitted, all used disks are scanned)}
+                            {--min-age=60 : Keep orphaned files modified within this many minutes (protects uploads still in progress)}';
 
     protected $description = 'Detect orphaned files on disk and records with missing files.
 Orphan detection works on whole media directories — stale conversion
@@ -21,6 +26,16 @@ or responsive files within a valid media directory are not flagged.';
 
     public function handle(): int
     {
+        $minAge = $this->option('min-age');
+        $minAge = is_int($minAge) ? (string) $minAge : $minAge;
+
+        if (! is_string($minAge) || ! ctype_digit($minAge)) {
+            $this->error('--min-age must be a non-negative whole number of minutes.');
+
+            return self::FAILURE;
+        }
+
+        $minAge = (int) $minAge;
         $dryRun = ! $this->option('force');
 
         $disksToScan = $this->resolveDisksToScan();
@@ -28,28 +43,34 @@ or responsive files within a valid media directory are not flagged.';
         if (empty($disksToScan)) {
             $this->info('No disks to scan.');
 
-            return 0;
+            return self::SUCCESS;
         }
 
         $this->info($dryRun ? 'Dry run — no files will be deleted. Run with --force to apply.' : 'Force mode — orphaned files will be deleted.');
         $this->newLine();
 
         $resolver = app(MediaResolver::class);
+        $recentSince = now()->subMinutes($minAge)->getTimestamp();
 
         // Build known directories from every Media record, regardless of disk.
         // A conversion-only disk carries files for media whose primary disk is
         // elsewhere — those directories are valid and must not be flagged.
-        $allMedia = Media::all();
-        $allKnownDirs = [];
+        $knownDirs = [];
+        $mediaByDisk = [];
 
-        foreach ($allMedia as $media) {
-            $allKnownDirs[trim($media->getDirectory(), '/')] = true;
+        foreach ($this->mediaQuery()->lazy(500) as $media) {
+            $knownDirs[trim($media->getDirectory(), '/')] = true;
+            $mediaByDisk[$media->disk][] = [
+                'key' => $media->getKey(),
+                'name' => $media->name,
+                'path' => $media->getPath(),
+            ];
         }
 
         $totalOrphaned = 0;
         $totalReverse = 0;
         $totalDeleted = 0;
-        $exitCode = 0;
+        $exitCode = self::SUCCESS;
 
         foreach ($disksToScan as $diskName) {
             $this->info("Disk: $diskName");
@@ -58,42 +79,28 @@ or responsive files within a valid media directory are not flagged.';
                 $filesystem = Storage::disk($diskName);
             } catch (InvalidArgumentException $e) {
                 $this->error("  Disk [$diskName] is not defined in the filesystems configuration.");
-                $exitCode = 1;
+                $exitCode = self::FAILURE;
 
                 continue;
             }
 
-            // 1. Find orphaned files — under a top-level directory the resolver
-            //    claims, but inside no known Media directory. Foreign files
-            //    (.gitignore, other apps) are skipped entirely.
-            $allFiles = $filesystem->allFiles();
             $orphanedFiles = [];
 
-            foreach ($allFiles as $file) {
-                $topDir = explode('/', $file)[0];
-
-                if (! $resolver->isManagedDirectory($topDir)) {
-                    continue;
-                }
-
-                if (! $this->isWithinKnownDirectory($file, $allKnownDirs)) {
+            foreach ($filesystem->allFiles() as $file) {
+                if ($this->isOrphan($file, $resolver, $knownDirs)) {
                     $orphanedFiles[] = $file;
                 }
             }
 
-            // 2. Find reverse orphans — only meaningful for media whose
-            //    primary file should live on this disk. Conversion files on
-            //    other disks are never checked for presence here.
-            $mediaOnThisDisk = $allMedia->where('disk', $diskName);
-            $reverseOrphans = [];
+            // Reverse orphans are only meaningful for media whose primary file
+            // lives on this disk; conversion files on other disks are not checked.
+            $mediaOnThisDisk = $mediaByDisk[$diskName] ?? [];
+            $reverseOrphans = array_filter(
+                $mediaOnThisDisk,
+                fn (array $media) => ! $filesystem->exists($media['path']),
+            );
 
-            foreach ($mediaOnThisDisk as $media) {
-                if (! $filesystem->exists($media->getPath())) {
-                    $reverseOrphans[] = $media;
-                }
-            }
-
-            $this->info('  Media records whose primary disk is here: '.$mediaOnThisDisk->count());
+            $this->info('  Media records whose primary disk is here: '.count($mediaOnThisDisk));
 
             $orphanedCount = count($orphanedFiles);
             $totalOrphaned += $orphanedCount;
@@ -103,22 +110,46 @@ or responsive files within a valid media directory are not flagged.';
             } else {
                 $this->warn("  Found $orphanedCount orphaned file(s):");
 
+                $recentFiles = [];
+
                 foreach ($orphanedFiles as $file) {
-                    $this->line("    <fg=red>FILE</> $file");
+                    if ($minAge > 0 && $this->isRecent($filesystem, $file, $recentSince)) {
+                        $recentFiles[$file] = true;
+                        $this->line("    <fg=red>FILE</> $file <fg=gray>(modified in the last $minAge minute(s), kept)</>");
+                    } else {
+                        $this->line("    <fg=red>FILE</> $file");
+                    }
                 }
+
+                $recentCount = count($recentFiles);
 
                 if (! $dryRun) {
                     $deleted = 0;
 
                     foreach ($orphanedFiles as $file) {
-                        $filesystem->delete($file);
-                        $deleted++;
+                        if (isset($recentFiles[$file])) {
+                            continue;
+                        }
+
+                        if ($this->deleteFile($filesystem, $file)) {
+                            $deleted++;
+                        } else {
+                            $exitCode = self::FAILURE;
+                        }
                     }
 
                     $totalDeleted += $deleted;
                     $this->info("  Deleted $deleted orphaned file(s).");
+
+                    if ($recentCount > 0) {
+                        $this->comment("  Kept $recentCount orphaned file(s) modified in the last $minAge minute(s); re-run later or lower --min-age.");
+                    }
                 } else {
                     $this->comment('  Run with --force to delete orphaned files.');
+
+                    if ($recentCount > 0) {
+                        $this->comment("  --force would keep $recentCount orphaned file(s) modified in the last $minAge minute(s).");
+                    }
                 }
             }
 
@@ -131,7 +162,7 @@ or responsive files within a valid media directory are not flagged.';
                 $this->warn("  Found $reverseCount record(s) with missing files:");
 
                 foreach ($reverseOrphans as $media) {
-                    $this->line("    <fg=yellow>ID $media->id</> \"$media->name\" → {$media->getPath()}");
+                    $this->line("    <fg=yellow>ID {$media['key']}</> \"{$media['name']}\" → {$media['path']}");
                 }
 
                 $this->comment('  These records reference files that do not exist on disk.');
@@ -153,6 +184,42 @@ or responsive files within a valid media directory are not flagged.';
         }
 
         return $exitCode;
+    }
+
+    /**
+     * Query every media record without global scopes, so soft-deleted media and
+     * records hidden by app scopes (tenancy, visibility) still protect their files.
+     *
+     * @return Builder<Media>
+     */
+    protected function mediaQuery(): Builder
+    {
+        $modelClass = config('mediaman.models.media', Media::class);
+
+        return (new $modelClass)->newQueryWithoutScopes();
+    }
+
+    /**
+     * Flag a file that sits under a root the resolver claims but inside no known
+     * media directory. Foreign files (.gitignore, other apps) are never flagged.
+     *
+     * @param  array<string, true>  $knownDirs
+     */
+    protected function isOrphan(string $file, MediaResolver $resolver, array $knownDirs): bool
+    {
+        if (! $resolver->isManagedDirectory(explode('/', $file)[0])) {
+            return false;
+        }
+
+        if ($resolver instanceof RecognizesMediaDirectories) {
+            $directory = $resolver->mediaDirectoryOf($file);
+
+            if ($directory === null || ! $this->contains(trim($directory, '/'), $file)) {
+                return false;
+            }
+        }
+
+        return ! $this->isWithinKnownDirectory($file, $knownDirs);
     }
 
     /**
@@ -182,6 +249,38 @@ or responsive files within a valid media directory are not flagged.';
         return false;
     }
 
+    protected function contains(string $directory, string $file): bool
+    {
+        return $directory !== '' && str_starts_with($file, $directory.'/');
+    }
+
+    /** Treat an unreadable modification time as recent, so an unknown age never leads to deletion. */
+    protected function isRecent(Filesystem $filesystem, string $file, int $recentSince): bool
+    {
+        try {
+            return $filesystem->lastModified($file) > $recentSince;
+        } catch (Throwable) {
+            return true;
+        }
+    }
+
+    protected function deleteFile(Filesystem $filesystem, string $file): bool
+    {
+        try {
+            $deleted = $filesystem->delete($file);
+        } catch (Throwable $e) {
+            $this->error("    Failed to delete [$file]: {$e->getMessage()}");
+
+            return false;
+        }
+
+        if (! $deleted) {
+            $this->error("    Failed to delete [$file].");
+        }
+
+        return $deleted;
+    }
+
     /**
      * Resolve which disks to scan: the `--disk` override when set, or the union
      * of every disk referenced by a Media record, every disk explicitly registered
@@ -196,7 +295,7 @@ or responsive files within a valid media directory are not flagged.';
             return [$disk];
         }
 
-        $disks = Media::query()->distinct()->pluck('disk')->all();
+        $disks = $this->mediaQuery()->distinct()->pluck('disk')->all();
 
         if (empty($disks)) {
             return [];

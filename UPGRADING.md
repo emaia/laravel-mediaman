@@ -6,6 +6,42 @@ For non-breaking additions, see [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
+## From v3.2 to v3.3
+
+No database migration. `DefaultMediaResolver` paths, URLs and filenames are unchanged; the maintenance commands change as follows.
+
+**`mediaman:clean`**
+
+- `--force` keeps orphans modified within `--min-age` minutes (default `60`), so uploads still in progress are not deleted. Pass `--min-age=0` to restore the previous behavior in a maintenance window or in scripts that create and clean files immediately.
+- A file that cannot be deleted is reported and the command exits with `1` (it used to be counted as deleted).
+- `DefaultMediaResolver::isManagedDirectory()` now recognizes UUID and ULID keyed directories. Installs with those keys get orphan detection for the first time: review a dry run before running `--force`.
+- Records are read through the configured media model without global scopes, so soft-deleted media and records hidden by app scopes protect their files.
+
+**`mediaman:rotate-paths`**
+
+- Paths come from the resolver. Custom resolvers that change the layout must override `directoryForKey(Media $media, string $appKey)` instead of `directory()`:
+
+  ```php
+  // Before
+  public function directory(Media $media): string
+  {
+      return 'tenants/'.$media->getCustomProperty('tenant_id').'/'.parent::directory($media);
+  }
+
+  // After — directory() keeps working, it delegates here with the current key
+  public function directoryForKey(Media $media, string $appKey): string
+  {
+      return 'tenants/'.$media->getCustomProperty('tenant_id').'/'.parent::directoryForKey($media, $appKey);
+  }
+  ```
+
+  A subclass that overrides only `directory()` keeps working for uploads and URLs, but rotation now refuses its media with an explicit error instead of reporting them as missing and exiting successfully.
+- Resolvers that implement `MediaResolver` directly must also implement `RotatesDirectories` to use the command; otherwise it exits with `1` before touching files.
+- Media whose conversion or responsive paths live outside `directory()` are refused and must be moved manually. Key-independent layouts are reported as unchanged.
+- Soft-deleted media are now rotated too, so restoring them after a rotation finds their files.
+
+---
+
 ## From v3.1 to v3.2
 
 Conversion generation versioning is opt-in and requires no database migration. Existing records and stable conversion paths remain unchanged while `versioning` is `false`.
