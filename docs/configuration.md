@@ -426,7 +426,7 @@ class TenantMediaResolver extends DefaultMediaResolver
 {
     public function directory(Media $media): string
     {
-        return 'tenants/'.tenant()->id.'/'.parent::directory($media);
+        return 'tenants/'.$media->getCustomProperty('tenant_id').'/'.parent::directory($media);
     }
 }
 ```

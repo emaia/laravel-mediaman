@@ -225,3 +225,148 @@ it('ignores files outside the MediaMan directory pattern (.gitignore, foreign ap
         ->doesntExpectOutputToContain('uploads/profile.jpg')
         ->assertExitCode(0);
 });
+
+function bindTenantResolver(): void
+{
+    app()->instance(MediaResolver::class, new class extends DefaultMediaResolver
+    {
+        public function directory(Media $media): string
+        {
+            return 'tenants/'.$media->getCustomProperty('tenant').'/'.parent::directory($media);
+        }
+
+        public function isManagedDirectory(string $segment): bool
+        {
+            return $segment === 'tenants';
+        }
+    });
+}
+
+function tenantMedia(string $tenant, string $disk = 'public'): Media
+{
+    $media = new Media;
+    $media->name = 'photo';
+    $media->file_name = 'photo.jpg';
+    $media->mime_type = 'image/jpeg';
+    $media->disk = $disk;
+    $media->size = 1024;
+    $media->custom_properties = ['tenant' => $tenant];
+    $media->save();
+
+    Storage::disk($disk)->put($media->getPath(), 'original');
+
+    return $media;
+}
+
+it('deletes only the orphan when valid media share its tenant directory', function () {
+    Storage::fake('public');
+    bindTenantResolver();
+
+    $first = tenantMedia('acme');
+    $second = tenantMedia('acme');
+    $other = tenantMedia('globex');
+
+    $variants = [
+        $first->getDirectory().'/conversions/thumb/photo.webp',
+        $second->getDirectory().'/'.Media::RESPONSIVE_DIR.'/photo_320w.webp',
+    ];
+
+    foreach ($variants as $variant) {
+        Storage::disk('public')->put($variant, 'variant');
+    }
+
+    $orphan = 'tenants/acme/999-'.str_repeat('a', 32).'/photo.jpg';
+    Storage::disk('public')->put($orphan, 'orphan');
+    Storage::disk('public')->put('other-app/cache.txt', 'foreign');
+
+    $this->artisan('mediaman:clean', ['--disk' => 'public'])
+        ->expectsOutputToContain('Found 1 orphaned file(s)')
+        ->expectsOutputToContain($orphan)
+        ->assertExitCode(0);
+
+    expect(Storage::disk('public')->exists($orphan))->toBeTrue();
+
+    $this->artisan('mediaman:clean', ['--disk' => 'public', '--force' => true])
+        ->expectsOutputToContain('Found 1 orphaned file(s)')
+        ->expectsOutputToContain('Deleted 1 orphaned file(s)')
+        ->assertExitCode(0);
+
+    expect(Storage::disk('public')->exists($orphan))->toBeFalse()
+        ->and(Storage::disk('public')->exists('other-app/cache.txt'))->toBeTrue();
+
+    foreach ([$first, $second, $other] as $media) {
+        expect(Storage::disk('public')->exists($media->getPath()))->toBeTrue();
+    }
+
+    foreach ($variants as $variant) {
+        expect(Storage::disk('public')->exists($variant))->toBeTrue();
+    }
+});
+
+it('protects nested media variants stored on a secondary disk', function () {
+    Storage::fake('default');
+    Storage::fake('public');
+    bindTenantResolver();
+
+    $media = tenantMedia('acme', 'default');
+    $variant = $media->getDirectory().'/conversions/thumb/photo.webp';
+    Storage::disk('public')->put($variant, 'variant');
+
+    $this->artisan('mediaman:clean', ['--disk' => 'public', '--force' => true])
+        ->expectsOutputToContain('No orphaned files found')
+        ->assertExitCode(0);
+
+    expect(Storage::disk('public')->exists($variant))->toBeTrue();
+});
+
+it('matches known media directories on whole path segments only', function () {
+    Storage::fake('public');
+    bindTenantResolver();
+
+    $media = tenantMedia('acme');
+    $directory = $media->getDirectory();
+
+    $lookalikes = [
+        $directory.'-old/photo.jpg',
+        'tenants/acme-old/'.basename($directory).'/photo.jpg',
+    ];
+
+    foreach ($lookalikes as $lookalike) {
+        Storage::disk('public')->put($lookalike, 'orphan');
+    }
+
+    $this->artisan('mediaman:clean', ['--disk' => 'public', '--force' => true])
+        ->expectsOutputToContain('Found 2 orphaned file(s)')
+        ->assertExitCode(0);
+
+    expect(Storage::disk('public')->exists($media->getPath()))->toBeTrue();
+
+    foreach ($lookalikes as $lookalike) {
+        expect(Storage::disk('public')->exists($lookalike))->toBeFalse();
+    }
+});
+
+it('flags nothing when a resolver places media at the disk root', function () {
+    Storage::fake('public');
+    app()->instance(MediaResolver::class, new class extends DefaultMediaResolver
+    {
+        public function directory(Media $media): string
+        {
+            return '';
+        }
+
+        public function isManagedDirectory(string $segment): bool
+        {
+            return true;
+        }
+    });
+
+    $media = tenantMedia('acme');
+    Storage::disk('public')->put('999-'.str_repeat('a', 32).'/photo.jpg', 'unknown');
+
+    $this->artisan('mediaman:clean', ['--disk' => 'public', '--force' => true])
+        ->expectsOutputToContain('No orphaned files found')
+        ->assertExitCode(0);
+
+    expect(Storage::disk('public')->exists($media->getPath()))->toBeTrue();
+});

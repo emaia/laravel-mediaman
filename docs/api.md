@@ -388,17 +388,21 @@ class TenantMediaResolver extends DefaultMediaResolver
 {
     public function directory(Media $media): string
     {
-        return 'tenants/'.tenant()->id.'/'.parent::directory($media);
+        return 'tenants/'.$media->getCustomProperty('tenant_id').'/'.parent::directory($media);
     }
 
     // When `directory()` changes shape, override `isManagedDirectory()` so
-    // mediaman:clean recognizes the new shape as eligible for orphan cleanup.
+    // mediaman:clean scans the new top-level root for orphans.
     public function isManagedDirectory(string $segment): bool
     {
         return $segment === 'tenants';
     }
 }
 ```
+
+Derive the directory from data persisted on the media (here, a custom property set at upload with `withCustomProperties(['tenant_id' => ...])`), not from the current request or authenticated user: artisan commands and queued jobs resolve paths without that context.
+
+`isManagedDirectory()` receives only the top-level segment. Inside a claimed root, `mediaman:clean` keeps every file under a directory returned by `directory()` for an existing media and flags the rest, so other tenants' media under `tenants/` stay protected.
 
 Bind it in `config/mediaman.php`:
 

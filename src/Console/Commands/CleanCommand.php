@@ -16,7 +16,7 @@ class CleanCommand extends Command
                             {--disk= : Specific disk to scan (when omitted, all used disks are scanned)}';
 
     protected $description = 'Detect orphaned files on disk and records with missing files.
-Orphan detection uses top-level media directories — stale conversion
+Orphan detection works on whole media directories — stale conversion
 or responsive files within a valid media directory are not flagged.';
 
     public function handle(): int
@@ -43,7 +43,7 @@ or responsive files within a valid media directory are not flagged.';
         $allKnownDirs = [];
 
         foreach ($allMedia as $media) {
-            $allKnownDirs[$media->getDirectory()] = true;
+            $allKnownDirs[trim($media->getDirectory(), '/')] = true;
         }
 
         $totalOrphaned = 0;
@@ -63,21 +63,20 @@ or responsive files within a valid media directory are not flagged.';
                 continue;
             }
 
-            // 1. Find orphaned files — directories the resolver claims it could
-            //    have produced but that match no known Media record. Foreign
-            //    files (.gitignore, other apps) are skipped entirely.
+            // 1. Find orphaned files — under a top-level directory the resolver
+            //    claims, but inside no known Media directory. Foreign files
+            //    (.gitignore, other apps) are skipped entirely.
             $allFiles = $filesystem->allFiles();
             $orphanedFiles = [];
 
             foreach ($allFiles as $file) {
-                $parts = explode('/', $file);
-                $topDir = $parts[0];
+                $topDir = explode('/', $file)[0];
 
                 if (! $resolver->isManagedDirectory($topDir)) {
                     continue;
                 }
 
-                if (! isset($allKnownDirs[$topDir])) {
+                if (! $this->isWithinKnownDirectory($file, $allKnownDirs)) {
                     $orphanedFiles[] = $file;
                 }
             }
@@ -154,6 +153,33 @@ or responsive files within a valid media directory are not flagged.';
         }
 
         return $exitCode;
+    }
+
+    /**
+     * Match every ancestor of the file against the known directories, so a media
+     * nested under a shared root (`tenants/acme/{id}-{hash}`) protects its own
+     * files without protecting its siblings or the shared root itself.
+     *
+     * @param  array<string, true>  $knownDirs
+     */
+    protected function isWithinKnownDirectory(string $file, array $knownDirs): bool
+    {
+        // A media stored at the disk root could own any managed file; keep them all rather than guess.
+        if (isset($knownDirs[''])) {
+            return true;
+        }
+
+        $ancestor = '';
+
+        foreach (array_slice(explode('/', $file), 0, -1) as $segment) {
+            $ancestor = $ancestor === '' ? $segment : $ancestor.'/'.$segment;
+
+            if (isset($knownDirs[$ancestor])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

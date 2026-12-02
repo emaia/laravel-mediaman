@@ -227,7 +227,7 @@ The command reports two kinds of orphans:
 - **Files on disk** without a matching Media record → deletable with `--force`
 - **Media records** pointing to missing files → reported only, **never auto-deleted** (cascade safety: a record may belong to multiple collections, channels, or models)
 
-Detection works at the top-level media directory. Stale conversion or responsive variants inside a valid media directory are not flagged.
+Detection works on whole media directories, including ones nested under a shared root by a custom resolver (`tenants/acme/{id}-{hash}`). Stale conversion or responsive variants inside a valid media directory are not flagged.
 
 ## `APP_KEY` rotation
 
