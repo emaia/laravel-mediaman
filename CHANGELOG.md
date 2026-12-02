@@ -4,6 +4,23 @@ All notable changes to `emaia/laravel-mediaman` will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `RotatesDirectories` resolver capability: `directoryForKey()` resolves a media directory under any `APP_KEY`. `DefaultMediaResolver` implements it and builds `directory()` on top of it.
+- `RecognizesMediaDirectories` resolver capability: `mediaDirectoryOf()` lets `mediaman:clean` leave non-media files under a claimed root alone.
+- `mediaman:clean --min-age` (default `60` minutes) keeps recently modified orphans, protecting uploads whose database row has not committed yet.
+
+### Changed
+
+- `mediaman:rotate-paths` resolves source and target directories through the bound resolver, so prefixed and nested layouts rotate. It refuses resolvers without `RotatesDirectories`, media whose `directoryForKey()` disagrees with `directory()`, unsafe or overlapping paths, and customized conversion or responsive paths; key-independent layouts are reported as unchanged.
+- `mediaman:clean` and `mediaman:rotate-paths` read media through the configured model without global scopes, so soft-deleted media keep their files protected and are rotated along with the rest.
+- `DefaultMediaResolver::isManagedDirectory()` recognizes UUID and ULID keyed directories.
+
+### Fixed
+
+- `mediaman:clean` reports files it fails to delete and exits with `1` instead of counting them as deleted.
+- `mediaman:rotate-paths` no longer reports success after skipping media stored outside the default top-level layout.
+
 ## [3.2.1] — 2026-12-02
 
 Stops `mediaman:clean` from deleting valid media nested under a shared root by custom resolvers.

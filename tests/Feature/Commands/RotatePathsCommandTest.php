@@ -1,11 +1,17 @@
 <?php
 
+use Emaia\MediaMan\ConversionRegistry;
 use Emaia\MediaMan\MediaUploader;
 use Emaia\MediaMan\Models\Media;
+use Emaia\MediaMan\Resolvers\DefaultMediaResolver;
+use Emaia\MediaMan\Resolvers\MediaResolver;
+use Emaia\MediaMan\Resolvers\RotatesDirectories;
 use Emaia\MediaMan\ResponsiveImages\ResponsiveImageGenerator;
+use Emaia\MediaMan\Tests\Models\SoftDeletingMedia;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\Uid\Ulid;
 
@@ -402,4 +408,309 @@ it('does not delete the source directory when a filesystem move returns false', 
     }
 
     expect($media->fresh()->hasCustomProperty('responsive_rotating'))->toBeFalse();
+});
+
+function bindRotationTenantResolver(): void
+{
+    app()->instance(MediaResolver::class, new class extends DefaultMediaResolver
+    {
+        public function directoryForKey(Media $media, string $appKey): string
+        {
+            $tenant = $media->getCustomProperty('tenant');
+            $directory = parent::directoryForKey($media, $appKey);
+
+            return $tenant === null ? $directory : "tenants/$tenant/$directory";
+        }
+    });
+}
+
+function uploadForTenant(?string $tenant): Media
+{
+    $uploader = MediaUploader::source(UploadedFile::fake()->image('photo.jpg'));
+
+    return ($tenant === null ? $uploader : $uploader->withCustomProperties(['tenant' => $tenant]))->upload();
+}
+
+it('rotates prefixed and default media through the resolver in one run', function () {
+    [$oldKey, $newKey] = rotatePathsKeyPair();
+    bindRotationTenantResolver();
+
+    Config::set('app.key', $oldKey);
+    $grouped = uploadForTenant('acme');
+    $plain = uploadForTenant(null);
+    $groupedOldDir = $grouped->getDirectory();
+    $plainOldDir = $plain->getDirectory();
+    $disk = Storage::disk($grouped->disk);
+    $disk->put($groupedOldDir.'/conversions/thumb/photo.jpg', 'thumb');
+    $disk->put($groupedOldDir.'/responsive/photo_320w.webp', 'webp');
+
+    expect($groupedOldDir)->toStartWith('tenants/acme/');
+
+    Config::set('app.key', $newKey);
+    $groupedNewDir = 'tenants/acme/'.expectedDirFor($grouped->id, $newKey);
+    $plainNewDir = expectedDirFor($plain->id, $newKey);
+
+    $this->artisan('mediaman:rotate-paths', ['--old-key' => $oldKey])
+        ->expectsOutputToContain("would move $groupedOldDir → $groupedNewDir")
+        ->expectsOutputToContain("would move $plainOldDir → $plainNewDir")
+        ->assertExitCode(0);
+
+    expect($disk->exists($groupedOldDir))->toBeTrue()
+        ->and($disk->exists($groupedNewDir))->toBeFalse();
+
+    $this->artisan('mediaman:rotate-paths', ['--old-key' => $oldKey, '--force' => true])
+        ->expectsOutputToContain('Renamed: 2')
+        ->assertExitCode(0);
+
+    expect($grouped->fresh()->getDirectory())->toBe($groupedNewDir)
+        ->and($disk->exists($grouped->fresh()->getPath()))->toBeTrue()
+        ->and($disk->exists($groupedNewDir.'/conversions/thumb/photo.jpg'))->toBeTrue()
+        ->and($disk->exists($groupedNewDir.'/responsive/photo_320w.webp'))->toBeTrue()
+        ->and($disk->exists($groupedOldDir))->toBeFalse()
+        ->and($disk->exists($plain->fresh()->getPath()))->toBeTrue()
+        ->and($disk->exists($plainOldDir))->toBeFalse();
+
+    $this->artisan('mediaman:rotate-paths', ['--old-key' => $oldKey, '--force' => true])
+        ->expectsOutputToContain('Already migrated: 2')
+        ->assertExitCode(0);
+});
+
+it('blocks a prefixed media while its responsive generation is in progress', function () {
+    [$oldKey, $newKey] = rotatePathsKeyPair();
+    bindRotationTenantResolver();
+
+    Config::set('app.key', $oldKey);
+    $media = uploadForTenant('acme');
+    $oldDir = $media->getDirectory();
+    Storage::disk($media->disk)->put(
+        $oldDir.'/responsive/'.Ulid::generate().'/'.ResponsiveImageGenerator::IN_PROGRESS_MARKER,
+        'marker',
+    );
+
+    Config::set('app.key', $newKey);
+
+    $this->artisan('mediaman:rotate-paths', ['--old-key' => $oldKey, '--force' => true])
+        ->expectsOutputToContain('responsive generation or copy is in progress')
+        ->assertExitCode(1);
+
+    expect(Storage::disk($media->disk)->exists($oldDir))->toBeTrue();
+});
+
+it('refuses a resolver that cannot resolve directories for another key', function () {
+    [$oldKey, $newKey] = rotatePathsKeyPair();
+
+    Config::set('app.key', $oldKey);
+    $media = uploadForTenant(null);
+    $oldDir = $media->getDirectory();
+    Config::set('app.key', $newKey);
+    app()->instance(MediaResolver::class, Mockery::mock(MediaResolver::class));
+
+    $this->artisan('mediaman:rotate-paths', ['--old-key' => $oldKey, '--force' => true])
+        ->expectsOutputToContain('does not implement '.RotatesDirectories::class)
+        ->assertExitCode(1);
+
+    expect(Storage::disk($media->disk)->exists($oldDir))->toBeTrue();
+});
+
+it('refuses a subclass whose directory() disagrees with the inherited directoryForKey()', function () {
+    [$oldKey, $newKey] = rotatePathsKeyPair();
+    app()->instance(MediaResolver::class, new class extends DefaultMediaResolver
+    {
+        public function directory(Media $media): string
+        {
+            return 'tenants/acme/'.parent::directory($media);
+        }
+    });
+
+    Config::set('app.key', $oldKey);
+    $media = uploadForTenant(null);
+    $oldDir = $media->getDirectory();
+    Config::set('app.key', $newKey);
+
+    $this->artisan('mediaman:rotate-paths', ['--old-key' => $oldKey, '--force' => true])
+        ->expectsOutputToContain('directoryForKey() does not match directory()')
+        ->expectsOutputToContain('Unsupported layout: 1')
+        ->assertExitCode(1);
+
+    expect(Storage::disk($media->disk)->exists($oldDir))->toBeTrue()
+        ->and($media->fresh()->custom_properties)->toBe($media->custom_properties);
+});
+
+it('treats a key-independent layout as nothing to move', function () {
+    [$oldKey, $newKey] = rotatePathsKeyPair();
+    app()->instance(MediaResolver::class, new class extends DefaultMediaResolver
+    {
+        public function directoryForKey(Media $media, string $appKey): string
+        {
+            return 'media/'.$media->getKey();
+        }
+    });
+
+    Config::set('app.key', $oldKey);
+    $media = uploadForTenant(null);
+    Config::set('app.key', $newKey);
+
+    $this->artisan('mediaman:rotate-paths', ['--old-key' => $oldKey, '--force' => true])
+        ->expectsOutputToContain('Unchanged paths:  1')
+        ->expectsOutputToContain('Renamed: 0')
+        ->assertExitCode(0);
+
+    expect(Storage::disk($media->disk)->exists($media->getPath()))->toBeTrue();
+    expect($media->fresh()->custom_properties)->toBe($media->custom_properties);
+});
+
+it('refuses variant layouts that rotating the media directory cannot preserve', function (Closure $resolver, string $message) {
+    [$oldKey, $newKey] = rotatePathsKeyPair();
+    app(ConversionRegistry::class)->register('thumb', fn ($image) => $image);
+    app()->instance(MediaResolver::class, $resolver());
+
+    Config::set('app.key', $oldKey);
+    $media = uploadForTenant(null);
+    $oldDir = $media->getDirectory();
+    $oldResponsive = app(MediaResolver::class)->pathForResponsive($media);
+    Storage::disk($media->disk)->put($oldResponsive.'/photo_320w.webp', 'webp');
+    Config::set('app.key', $newKey);
+
+    $this->artisan('mediaman:rotate-paths', ['--old-key' => $oldKey, '--force' => true])
+        ->expectsOutputToContain($message)
+        ->expectsOutputToContain('Unsupported layout: 1')
+        ->assertExitCode(1);
+
+    expect(Storage::disk($media->disk)->exists($oldDir.'/'.$media->file_name))->toBeTrue()
+        ->and(Storage::disk($media->disk)->exists($oldResponsive.'/photo_320w.webp'))->toBeTrue()
+        ->and($media->fresh()->custom_properties)->toBe($media->custom_properties);
+})->with([
+    'responsive outside the directory' => [
+        fn () => new class extends DefaultMediaResolver
+        {
+            public function pathForResponsive(Media $media): string
+            {
+                return 'responsive/'.$media->getKey();
+            }
+        },
+        'responsive variant path',
+    ],
+    'key-dependent responsive suffix' => [
+        fn () => new class extends DefaultMediaResolver
+        {
+            public function pathForResponsive(Media $media): string
+            {
+                return $this->directory($media).'/responsive-'.substr(md5((string) config('app.key')), 0, 8);
+            }
+        },
+        'responsive variant path',
+    ],
+    'custom conversion suffix' => [
+        fn () => new class extends DefaultMediaResolver
+        {
+            public function pathForConversion(Media $media, string $conversion): string
+            {
+                return $this->directory($media).'/thumbs/'.$conversion;
+            }
+        },
+        'conversion [thumb] path',
+    ],
+]);
+
+it('refuses key-dependent variant paths even when the media directory ignores the key', function (Closure $resolver, string $message) {
+    [$oldKey, $newKey] = rotatePathsKeyPair();
+    app(ConversionRegistry::class)->register('thumb', fn ($image) => $image);
+    app()->instance(MediaResolver::class, $resolver());
+
+    Config::set('app.key', $oldKey);
+    $media = uploadForTenant(null);
+    Config::set('app.key', $newKey);
+
+    $this->artisan('mediaman:rotate-paths', ['--old-key' => $oldKey, '--force' => true])
+        ->expectsOutputToContain($message)
+        ->expectsOutputToContain('Unsupported layout: 1')
+        ->doesntExpectOutputToContain('Unchanged paths')
+        ->assertExitCode(1);
+
+    expect($media->fresh()->custom_properties)->toBe($media->custom_properties);
+})->with([
+    'responsive' => [
+        fn () => new class extends DefaultMediaResolver
+        {
+            public function directoryForKey(Media $media, string $appKey): string
+            {
+                return 'media/'.$media->getKey();
+            }
+
+            public function pathForResponsive(Media $media): string
+            {
+                return $this->directory($media).'/responsive-'.substr(md5((string) config('app.key')), 0, 8);
+            }
+        },
+        'responsive variant path',
+    ],
+    'conversion' => [
+        fn () => new class extends DefaultMediaResolver
+        {
+            public function directoryForKey(Media $media, string $appKey): string
+            {
+                return 'media/'.$media->getKey();
+            }
+
+            public function pathForConversion(Media $media, string $conversion): string
+            {
+                return $this->directory($media).'/conversions-'.substr(md5((string) config('app.key')), 0, 8).'/'.$conversion;
+            }
+        },
+        'conversion [thumb] path',
+    ],
+]);
+
+it('refuses unsafe or overlapping rotation paths', function (Closure $directoryForKey, string $message) {
+    [$oldKey, $newKey] = rotatePathsKeyPair();
+
+    Config::set('app.key', $oldKey);
+    $media = uploadForTenant(null);
+    $oldDir = $media->getDirectory();
+    Config::set('app.key', $newKey);
+
+    $resolver = new class($directoryForKey, $newKey) extends DefaultMediaResolver
+    {
+        public function __construct(private Closure $resolve, private string $currentKey) {}
+
+        public function directoryForKey(Media $media, string $appKey): string
+        {
+            return $appKey === $this->currentKey
+                ? parent::directoryForKey($media, $appKey)
+                : ($this->resolve)(parent::directoryForKey($media, $this->currentKey));
+        }
+    };
+    app()->instance(MediaResolver::class, $resolver);
+
+    $this->artisan('mediaman:rotate-paths', ['--old-key' => $oldKey, '--force' => true])
+        ->expectsOutputToContain($message)
+        ->assertExitCode(1);
+
+    expect(Storage::disk($media->disk)->exists($oldDir))->toBeTrue();
+})->with([
+    'traversal' => [fn (string $new) => '../'.$new, 'unsafe directory'],
+    'absolute' => [fn (string $new) => '/'.$new, 'unsafe directory'],
+    'empty segment' => [fn (string $new) => 'a//'.$new, 'unsafe directory'],
+    'empty' => [fn (string $new) => '', 'unsafe directory'],
+    'backslash' => [fn (string $new) => 'a\\'.$new, 'unsafe directory'],
+    'inside new' => [fn (string $new) => $new.'/old', 'overlap'],
+]);
+
+it('rotates soft-deleted media so a restore finds its files', function () {
+    [$oldKey, $newKey] = rotatePathsKeyPair();
+    Config::set('mediaman.models.media', SoftDeletingMedia::class);
+    Schema::table(config('mediaman.tables.media'), fn ($table) => $table->softDeletes());
+
+    Config::set('app.key', $oldKey);
+    $media = uploadForTenant(null);
+    $oldDir = $media->getDirectory();
+    SoftDeletingMedia::query()->whereKey($media->getKey())->firstOrFail()->delete();
+    Config::set('app.key', $newKey);
+
+    $this->artisan('mediaman:rotate-paths', ['--old-key' => $oldKey, '--force' => true])
+        ->expectsOutputToContain('Renamed: 1')
+        ->assertExitCode(0);
+
+    expect(Storage::disk($media->disk)->exists(expectedDirFor($media->id, $newKey).'/'.$media->file_name))->toBeTrue()
+        ->and(Storage::disk($media->disk)->exists($oldDir))->toBeFalse();
 });

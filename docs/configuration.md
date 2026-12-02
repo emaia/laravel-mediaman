@@ -424,12 +424,14 @@ use Emaia\MediaMan\Resolvers\DefaultMediaResolver;
 
 class TenantMediaResolver extends DefaultMediaResolver
 {
-    public function directory(Media $media): string
+    public function directoryForKey(Media $media, string $appKey): string
     {
-        return 'tenants/'.$media->getCustomProperty('tenant_id').'/'.parent::directory($media);
+        return 'tenants/'.$media->getCustomProperty('tenant_id').'/'.parent::directoryForKey($media, $appKey);
     }
 }
 ```
+
+To change the directory layout, override `directoryForKey()` rather than `directory()`, and resolve groups or tenants from data persisted on the media: `mediaman:rotate-paths` and `mediaman:clean` run without a request or authenticated user. See [API → Maintenance capabilities](api.md#maintenance-capabilities) for what the maintenance commands expect from a custom layout.
 
 ```php
 'resolver' => \App\MediaMan\TenantMediaResolver::class,

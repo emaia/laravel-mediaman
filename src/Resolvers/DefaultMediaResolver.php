@@ -5,11 +5,17 @@ namespace Emaia\MediaMan\Resolvers;
 use DateTimeInterface;
 use Emaia\MediaMan\Models\Media;
 
-class DefaultMediaResolver implements MediaResolver
+class DefaultMediaResolver implements MediaResolver, RotatesDirectories
 {
     public function directory(Media $media): string
     {
-        return $media->getKey().'-'.md5($media->getKey().config('app.key'));
+        return $this->directoryForKey($media, (string) config('app.key'));
+    }
+
+    /** Override this instead of `directory()` to change the layout and keep `mediaman:rotate-paths` working. */
+    public function directoryForKey(Media $media, string $appKey): string
+    {
+        return $media->getKey().'-'.md5($media->getKey().$appKey);
     }
 
     public function pathForConversion(Media $media, string $conversion): string
@@ -68,10 +74,13 @@ class DefaultMediaResolver implements MediaResolver
         return "{$baseName}_{$width}w.$format";
     }
 
-    /** Mirrors `directory()`'s `{id}-{md5}` shape — override when you override `directory()`. */
+    /** Mirrors `directory()`'s `{key}-{md5}` shape for integer, UUID and ULID keys — override when you change the layout. */
     public function isManagedDirectory(string $segment): bool
     {
-        return (bool) preg_match('/^\d+-[a-f0-9]{32}$/', $segment);
+        return (bool) preg_match(
+            '/^(\d+|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26})-[a-f0-9]{32}$/',
+            $segment
+        );
     }
 
     /** Prepend `url.prefix`; strips scheme+host from absolute URLs first (S3+CDN case). */

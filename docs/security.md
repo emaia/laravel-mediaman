@@ -229,6 +229,8 @@ The command reports two kinds of orphans:
 
 Detection works on whole media directories, including ones nested under a shared root by a custom resolver (`tenants/acme/{id}-{hash}`). Stale conversion or responsive variants inside a valid media directory are not flagged.
 
+`--force` keeps orphans modified within `--min-age` minutes (default `60`), because an upload writes its file before its database row commits. Soft-deleted media and records hidden by global scopes keep protecting their files.
+
 ## `APP_KEY` rotation
 
 `DefaultMediaResolver::directory()` includes `APP_KEY` in the obfuscation hash: the directory is `{id}-{md5(id . app_key)}`. Rotating the key would silently change every computed path, breaking URLs to all existing media.
@@ -258,7 +260,7 @@ The command iterates `Media` records, computes the directory under the old and n
 
 It's safe to re-run: media whose files are already at the new location are reported as "already migrated" and skipped. Media with both old and new directories present (partial previous run) are flagged for manual review without touching anything.
 
-If you'd rather decouple paths from the key entirely, swap the `MediaResolver` for a custom implementation that uses random tokens or another scheme — see [Configuration → Pluggable MediaResolver](configuration.md#pluggable-mediaresolver).
+Custom resolvers take part through `directoryForKey()` — see [API → Maintenance capabilities](api.md#maintenance-capabilities). If you'd rather decouple paths from the key entirely, swap the `MediaResolver` for a custom implementation that uses random tokens or another scheme — see [Configuration → Pluggable MediaResolver](configuration.md#pluggable-mediaresolver).
 
 ## Custom paths and URLs
 

@@ -366,12 +366,23 @@ interface MediaResolver
     // Cleanup
     public function isManagedDirectory(string $segment): bool;
 }
+
+// Optional maintenance capabilities — implement them alongside MediaResolver.
+interface RotatesDirectories
+{
+    public function directoryForKey(Media $media, string $appKey): string;
+}
+
+interface RecognizesMediaDirectories
+{
+    public function mediaDirectoryOf(string $path): ?string;
+}
 ```
 
 Default: `DefaultMediaResolver` — preserves v2 behavior bit-for-bit:
 
-- `{id}-{md5(id.app_key)}` obfuscated directory
-- Conversions under `{dir}/conversions/{conversion}`, responsive variants under `{dir}/responsive-images`
+- `{id}-{md5(id.app_key)}` obfuscated directory, built by `directoryForKey()` with the current key
+- Conversions under `{dir}/conversions/{conversion}`, responsive variants under `{dir}/responsive`
 - URL pipeline applies `url.prefix` and `url.versioning` config, stripping scheme+host from absolute storage URLs before prefixing (the S3+CDN case)
 - Temporary signed URLs are **not** prefixed or version-tagged
 - Filename sanitization (path traversal, control chars, double-extension defense), `{basename}.{ext}` for conversions, `{basename}_{width}w.{format}` for responsive variants
@@ -383,26 +394,42 @@ namespace App\MediaMan;
 
 use Emaia\MediaMan\Models\Media;
 use Emaia\MediaMan\Resolvers\DefaultMediaResolver;
+use Emaia\MediaMan\Resolvers\RecognizesMediaDirectories;
 
-class TenantMediaResolver extends DefaultMediaResolver
+class TenantMediaResolver extends DefaultMediaResolver implements RecognizesMediaDirectories
 {
-    public function directory(Media $media): string
+    // Override directoryForKey(), not directory(): the default directory() calls it
+    // with the current key, and mediaman:rotate-paths calls it with the previous one.
+    public function directoryForKey(Media $media, string $appKey): string
     {
-        return 'tenants/'.$media->getCustomProperty('tenant_id').'/'.parent::directory($media);
+        return 'tenants/'.$media->getCustomProperty('tenant_id').'/'.parent::directoryForKey($media, $appKey);
     }
 
-    // When `directory()` changes shape, override `isManagedDirectory()` so
-    // mediaman:clean scans the new top-level root for orphans.
+    // mediaman:clean only scans the top-level roots this method claims.
     public function isManagedDirectory(string $segment): bool
     {
         return $segment === 'tenants';
+    }
+
+    // Optional: keep non-media files stored under tenants/ out of orphan cleanup.
+    public function mediaDirectoryOf(string $path): ?string
+    {
+        return preg_match('#^(tenants/[^/]+/\d+-[a-f0-9]{32})/#', $path, $matches) ? $matches[1] : null;
     }
 }
 ```
 
 Derive the directory from data persisted on the media (here, a custom property set at upload with `withCustomProperties(['tenant_id' => ...])`), not from the current request or authenticated user: artisan commands and queued jobs resolve paths without that context.
 
-`isManagedDirectory()` receives only the top-level segment. Inside a claimed root, `mediaman:clean` keeps every file under a directory returned by `directory()` for an existing media and flags the rest, so other tenants' media under `tenants/` stay protected.
+### Maintenance capabilities
+
+`mediaman:clean` and `mediaman:rotate-paths` work on the files your layout produces, so they rely on the resolver to describe it:
+
+- **`isManagedDirectory()`** (required) receives only the top-level segment of each file. Inside a claimed root, `mediaman:clean` keeps every file under the directory of an existing media — including soft-deleted ones — and flags the rest, so other tenants' media under `tenants/` stay protected. Return `false` to opt out of orphan cleanup.
+- **`RecognizesMediaDirectories`** (optional) narrows that further: `mediaDirectoryOf()` returns the media directory containing a path, or `null` for files that are not media (exports, logos, caches). Only paths inside a returned directory can be flagged. Without it, every file under a claimed root that no media owns is an orphan.
+- **`RotatesDirectories`** (implemented by `DefaultMediaResolver`) lets `mediaman:rotate-paths` resolve the directory under the previous `APP_KEY`. The command refuses resolvers without it, and media whose `directoryForKey()` under the current key differs from `directory()` — the symptom of a subclass that overrides only `directory()`. A layout that ignores the key returns the same directory for both keys and is reported as unchanged, as long as its variant paths pass the check below.
+
+Rotation moves the whole media directory on each disk the media uses. `pathForConversion()` and `pathForResponsive()` take no key, so the command only rotates media whose variants keep the default `{directory}/conversions/{conversion}` and `{directory}/responsive` paths; media with customized variant paths are refused and must be moved manually.
 
 Bind it in `config/mediaman.php`:
 

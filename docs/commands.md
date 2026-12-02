@@ -66,7 +66,18 @@ php artisan mediaman:clean --force
 
 # Scope to a specific disk
 php artisan mediaman:clean --disk=media
+
+# Also delete orphans modified in the last hour (default keeps them)
+php artisan mediaman:clean --force --min-age=0
 ```
+
+`--force` keeps orphans modified within `--min-age` minutes (default `60`): an upload writes its file before its database
+row commits, so a fresh file without a record may still be an upload in progress. Files whose modification time cannot be
+read are kept too. Run the command again later, or lower `--min-age` during a maintenance window without uploads.
+
+Every media record protects its directory, including soft-deleted records and records hidden by global scopes. A file
+that cannot be deleted is reported and makes the command exit with `1`. Custom layouts take part through the resolver —
+see [API → Maintenance capabilities](api.md#maintenance-capabilities).
 
 The command also detects reverse orphans (Media records whose file is missing from disk) and reports them for manual
 review — **DB records are never auto-deleted**. See [Security → mediaman:clean](security.md#detect-orphaned-files).
@@ -109,6 +120,14 @@ php artisan mediaman:rotate-paths --old-key="$OLD_KEY" --force --media=42
 
 The command is idempotent: re-runs against already-migrated media report them as "already migrated" and skip.
 See [Security → APP_KEY rotation](security.md#app_key-rotation) for context.
+
+Source and target directories come from the bound resolver's `directoryForKey()`, so prefixed and nested layouts
+(`tenants/{tenant}/{id}-{hash}`) rotate like the default one, soft-deleted media included. The command exits with `1`
+without moving anything when the resolver does not implement `RotatesDirectories`, and refuses individual media whose
+layout it cannot move safely: `directoryForKey()` disagreeing with `directory()`, unsafe or overlapping paths, or
+variant paths other than the default `{directory}/conversions/{conversion}` and `{directory}/responsive`. Layouts
+that do not depend on the key are reported as unchanged once their variant paths pass the same check. See
+[API → Maintenance capabilities](api.md#maintenance-capabilities).
 
 Responsive generation versioning must be disabled before rotation because a generation can start between filesystem
 checks and path movement. Restore revalidating cache headers first, wait for cached HTML to expire, disable versioning,

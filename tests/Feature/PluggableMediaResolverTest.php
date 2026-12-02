@@ -21,6 +21,34 @@ it('DefaultMediaResolver produces same directory as v2 PathGenerator', function 
     expect($media->getDirectory())->toEqual($expectedDir);
 });
 
+it('DefaultMediaResolver resolves the directory for any app key and key type', function () {
+    $resolver = new DefaultMediaResolver;
+    $media = MediaUploader::source(UploadedFile::fake()->image('test.jpg'))->upload();
+    $uuidMedia = (new class extends Media
+    {
+        public $incrementing = false;
+
+        protected $keyType = 'string';
+    })->setAttribute('id', '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d');
+
+    expect($resolver->directoryForKey($media, (string) config('app.key')))->toBe($media->getDirectory())
+        ->and($resolver->directoryForKey($media, 'other-key'))->toBe($media->getKey().'-'.md5($media->getKey().'other-key'))
+        ->and($resolver->directoryForKey($uuidMedia, 'k'))->toBe('9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d-'.md5('9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6dk'));
+});
+
+it('DefaultMediaResolver recognizes integer, UUID and ULID keyed directories only', function (string $segment, bool $managed) {
+    expect((new DefaultMediaResolver)->isManagedDirectory($segment))->toBe($managed);
+})->with([
+    'integer' => ['42-'.md5('x'), true],
+    'uuid' => ['9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d-'.md5('x'), true],
+    'ulid' => ['01JDYH3K6ZQ0G2M8VX4R5T7B9C-'.md5('x'), true],
+    'lowercase ulid' => ['01jdyh3k6zq0g2m8vx4r5t7b9c-'.md5('x'), true],
+    'word prefix' => ['uploads-'.md5('x'), false],
+    'short hash' => ['42-abc', false],
+    'uppercase hash' => ['42-'.strtoupper(md5('x')), false],
+    'nested' => ['tenants', false],
+]);
+
 it('media path structure is preserved with DefaultMediaResolver', function () {
     $media = MediaUploader::source(UploadedFile::fake()->image('test.jpg'))->upload();
 
