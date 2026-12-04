@@ -99,17 +99,34 @@ composer require intervention/image-driver-vips
 
 ## Queue
 
-Image conversions and responsive image generation are dispatched as queued jobs:
+Image conversions and responsive image generation are dispatched as queued jobs. Two independent keys control where they go, following Laravel's own vocabulary:
 
 ```php
-'queue' => 'media', // null = default queue
+'queue_connection' => env('MEDIAMAN_QUEUE_CONNECTION'), // key of `connections` in config/queue.php; null = default connection
+'queue_name'       => env('MEDIAMAN_QUEUE_NAME'),       // queue within that connection; null = the connection's default queue
 ```
 
-Make sure a worker is running:
+To isolate image processing from your other jobs on the same connection, set only the queue name:
+
+```dotenv
+MEDIAMAN_QUEUE_NAME=media
+```
+
+Make sure a worker listens to that queue (with Horizon, add it to a supervisor's `queue` list):
 
 ```bash
-php artisan queue:work
+php artisan queue:work --queue=media,default
 ```
+
+When either key is null, the jobs leave that setting unset, so a route registered by the application still applies on Laravel releases that offer `Queue::route()`:
+
+```php
+Queue::route([PerformConversions::class, GenerateResponsiveImages::class], 'media');
+```
+
+Configured keys take precedence over such a route.
+
+> **Deprecated:** `queue` / `MEDIAMAN_QUEUE` is the former name of `queue_connection` / `MEDIAMAN_QUEUE_CONNECTION`. It still selects the connection, and is used whenever `queue_connection` is empty, until its removal in v4. See [UPGRADING.md](../UPGRADING.md#from-v33-to-v34).
 
 ## Default collection
 
@@ -470,7 +487,8 @@ Every key from `config/mediaman.php` in a single table. The prose sections above
 |-------------------------------------------------------------|---------------------------------------|------------------------------------------------|-------------------------------------|-----------------------------------------------------------------------|
 | `disk`                                                      | `string\|null`                        | `'public'`                                     | `MEDIAMAN_DISK`                     | [Storage disk](#storage-disk)                                         |
 | `driver`                                                    | `string\|null`                        | `null` (auto: vips → imagick → gd)             | `MEDIAMAN_DRIVER`                   | [Image driver](#image-driver)                                         |
-| `queue`                                                     | `string\|null`                        | `null` (Laravel default)                       | `MEDIAMAN_QUEUE`                    | [Queue](#queue)                                                       |
+| `queue_connection`                                          | `string\|null`                        | `null` (default connection)                    | `MEDIAMAN_QUEUE_CONNECTION`         | [Queue](#queue)                                                       |
+| `queue_name`                                                | `string\|null`                        | `null` (connection default)                    | `MEDIAMAN_QUEUE_NAME`               | [Queue](#queue)                                                       |
 | `collection`                                                | `string`                              | `'Default'`                                    | —                                   | [Default collection](#default-collection)                             |
 | `allowed_mime_types`                                        | `array`                               | `[]` (allow all)                               | —                                   | [Allowed MIME types and file size](#allowed-mime-types-and-file-size) |
 | `max_file_size`                                             | `int`                                 | `0` (unlimited)                                | `MEDIAMAN_MAX_FILE_SIZE`            | [Allowed MIME types and file size](#allowed-mime-types-and-file-size) |

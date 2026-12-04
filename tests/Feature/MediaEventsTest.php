@@ -219,7 +219,7 @@ it('dispatches ResponsiveImagesGenerated event after responsive images are gener
 });
 
 it('uses the configured media queue connection for conversion jobs', function () {
-    config(['mediaman.queue' => 'media-queue']);
+    config(['mediaman.queue_connection' => 'media-queue']);
     $media = MediaUploader::source(UploadedFile::fake()->image('photo.jpg'))->upload();
 
     expect((new PerformConversions($media, ['thumb']))->connection)->toBe('media-queue');

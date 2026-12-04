@@ -6,6 +6,7 @@ use Emaia\MediaMan\Events\ConversionCompleted;
 use Emaia\MediaMan\Events\ConversionFailed;
 use Emaia\MediaMan\ImageManipulator;
 use Emaia\MediaMan\Models\Media;
+use Emaia\MediaMan\Support\QueueConfig;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -41,7 +42,8 @@ class PerformConversions implements ShouldQueue
 
         $this->force = $force;
 
-        $this->onConnection(config('mediaman.queue'));
+        $this->onConnection(QueueConfig::connection());
+        $this->onQueue(QueueConfig::name());
     }
 
     public function handle(ImageManipulator $manipulator): void
