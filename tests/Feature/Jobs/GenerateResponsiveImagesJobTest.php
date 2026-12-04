@@ -25,7 +25,7 @@ it('exposes the media and options it was constructed with', function () {
 });
 
 it('uses the configured media queue connection from every dispatch site', function () {
-    Config::set('mediaman.queue', 'media-queue');
+    Config::set('mediaman.queue_connection', 'media-queue');
     $media = MediaUploader::source(UploadedFile::fake()->image('test.jpg'))->upload();
 
     expect((new GenerateResponsiveImages($media))->connection)->toBe('media-queue');

@@ -9,6 +9,7 @@ use Emaia\MediaMan\Conversions\ConversionMetadataQuery;
 use Emaia\MediaMan\Models\Media;
 use Emaia\MediaMan\ResponsiveImages\ResponsiveGenerationConfig;
 use Emaia\MediaMan\ResponsiveImages\ResponsiveMetadataQuery;
+use Emaia\MediaMan\Support\QueueConfig;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Schema;
@@ -485,8 +486,23 @@ class DoctorCommand extends Command
     {
         $this->section('Queue');
 
-        $connection = config('mediaman.queue') ?? config('queue.default');
+        $connection = QueueConfig::connection() ?? config('queue.default');
         $this->statusLine('Connection', 'info', "'$connection'");
+
+        if (QueueConfig::usesDeprecatedConnectionKey()) {
+            $this->statusLine(
+                'Deprecated key',
+                'info',
+                "mediaman.queue is deprecated — rename it to 'queue_connection' in config/mediaman.php",
+            );
+        }
+
+        $queueName = QueueConfig::name();
+        $this->statusLine(
+            'Queue name',
+            'info',
+            $queueName !== null ? "'$queueName' — workers must listen to this queue" : 'connection default',
+        );
 
         $autoGenerate = (bool) config('mediaman.responsive_images.auto_generate', false);
         $queued = (bool) config('mediaman.responsive_images.queue', true);

@@ -142,7 +142,7 @@ it('fails before dispatching work when responsive versioning config is invalid',
 
 it('dispatches responsive jobs on the configured queue connection', function () {
     Queue::fake();
-    Config::set('mediaman.queue', 'media-queue');
+    Config::set('mediaman.queue_connection', 'media-queue');
     MediaUploader::source(UploadedFile::fake()->image('photo.jpg'))->upload();
 
     $this->artisan('mediaman:generate-responsive', ['--queue' => true])

@@ -6,6 +6,33 @@ For non-breaking additions, see [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
+## From v3.3 to v3.4
+
+No breaking change. `mediaman.queue` / `MEDIAMAN_QUEUE` is deprecated because it selects a queue **connection**, not a queue name. It keeps working until v4; rename it at your convenience:
+
+```dotenv
+# Before
+MEDIAMAN_QUEUE=redis
+
+# After
+MEDIAMAN_QUEUE_CONNECTION=redis
+```
+
+If you published `config/mediaman.php`, rename the key there as well:
+
+```php
+// Before
+'queue' => env('MEDIAMAN_QUEUE'),
+
+// After
+'queue_connection' => env('MEDIAMAN_QUEUE_CONNECTION'),
+'queue_name'       => env('MEDIAMAN_QUEUE_NAME'),
+```
+
+If you set `MEDIAMAN_QUEUE` to a queue name such as `media` expecting a separate queue, that value never worked as intended: jobs failed with `Queue connection [media] is not configured`. Use `MEDIAMAN_QUEUE_NAME=media` instead and make sure a worker listens to it.
+
+---
+
 ## From v3.2 to v3.3
 
 No database migration. `DefaultMediaResolver` paths, URLs and filenames are unchanged; the maintenance commands change as follows.

@@ -533,3 +533,34 @@ it('reports an error when the media inventory query fails', function () {
         ->expectsOutputToContain('query failed')
         ->assertExitCode(1);
 });
+
+it('reports the configured queue name', function () {
+    Config::set('mediaman.queue_name', 'media');
+
+    expect(captureDoctorOutput())
+        ->toContain('Queue name')
+        ->toContain("'media' — workers must listen to this queue");
+});
+
+it('reports the connection default queue when no queue name is configured', function () {
+    expect(captureDoctorOutput())
+        ->toContain('Queue name')
+        ->toContain('connection default');
+});
+
+it('reports the resolved queue connection', function () {
+    Config::set('mediaman.queue_connection', 'redis');
+
+    expect(captureDoctorOutput())
+        ->toContain("'redis'")
+        ->not->toContain('Deprecated key');
+});
+
+it('flags the deprecated queue key when it alone sets the connection', function () {
+    Config::set('mediaman.queue_connection', null);
+    Config::set('mediaman.queue', 'redis');
+
+    expect(captureDoctorOutput())
+        ->toContain("'redis'")
+        ->toContain('mediaman.queue is deprecated');
+});

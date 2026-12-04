@@ -46,7 +46,7 @@ Sections run in order and each is independent — a failure in one doesn't block
 | **Disk** | Write/read/delete probe on the main disk **and** on every distinct variant disk in use (per-conversion `register(..., disk: 'X')` registrations + the `mediaman.conversions.disk` and `mediaman.responsive_images.disk` defaults), dedup'd against the main disk. See [Conversions → Conversion disk](conversions.md#conversion-disk). |
 | **Public symlink** | For each `filesystems.links` entry pointing at the effective disk's `root`: the symlink exists, points where expected, and isn't squatted by a regular file. Local-driver only — S3/SFTP/etc. are skipped. Disks with no matching link warn that `getUrl()` cannot expose their files; private disks should use temporary or authenticated responses. |
 | **Image driver** | The effective driver class, a real 1×1 PNG encode (Vips loads FFI bindings only on the first encode — without this, doctor would report "ok" for a class that can't actually do work), the SAPI + `ffi.enable` value when Vips is the driver (with a per-SAPI verification hint), and a 10×10 encode probe for **each** format in `responsive_images.formats` to surface codec gaps before they hit a real upload. See [Responsive images → Verifying driver/codec support](responsive-images.md#verifying-driver-codec-support). |
-| **Queue** | The configured queue connection, plus a warning when `auto_generate=true` **and** `queue=true` (a worker must be running for uploads to materialize responsive variants). |
+| **Queue** | The configured queue connection and queue name (with a note when the connection still comes from the deprecated `mediaman.queue` key), plus a warning when `auto_generate=true` **and** `queue=true` (a worker must be running for uploads to materialize responsive variants). |
 | **Conversions** | Number of conversions registered via `Conversion::register()`. |
 | **Security** | Hardening drift — flags empty `allowed_mime_types`, `svg.enabled=true`, and `block_disallowed_extensions=false` against the defaults in [Security → Hardening](security.md#hardening-recommendations). |
 | **Media inventory** | Total records, sum of `size` (human-formatted), and responsive coverage `X / Y (Z%)` when records exist. |
@@ -251,7 +251,7 @@ php artisan mediaman:generate-responsive --collection="Blog Posts"
 php artisan mediaman:generate-responsive --queue
 ```
 
-The command resolves `mediaman.models.media`, supports opaque custom-model keys, and processes matching records in bounded pages. Queued jobs use the connection configured by `mediaman.queue`. Inline mode continues after individual failures and returns exit code `1` when any item fails.
+The command resolves `mediaman.models.media`, supports opaque custom-model keys, and processes matching records in bounded pages. Queued jobs use the connection configured by `mediaman.queue_connection` and the queue configured by `mediaman.queue_name`. Inline mode continues after individual failures and returns exit code `1` when any item fails.
 
 ## Clear responsive
 

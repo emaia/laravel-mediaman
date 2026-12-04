@@ -6,6 +6,7 @@ use Emaia\MediaMan\Events\ResponsiveImagesGenerated;
 use Emaia\MediaMan\Models\Media;
 use Emaia\MediaMan\ResponsiveImages\ResponsiveGenerationResult;
 use Emaia\MediaMan\ResponsiveImages\ResponsiveImageGenerator;
+use Emaia\MediaMan\Support\QueueConfig;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -25,7 +26,8 @@ class GenerateResponsiveImages implements ShouldQueue
         $this->media = $media;
         $this->options = $options;
 
-        $this->onConnection(config('mediaman.queue'));
+        $this->onConnection(QueueConfig::connection());
+        $this->onQueue(QueueConfig::name());
     }
 
     public function handle(ResponsiveImageGenerator $generator): void

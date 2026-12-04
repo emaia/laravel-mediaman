@@ -29,11 +29,23 @@ return [
     'driver' => env('MEDIAMAN_DRIVER'),
 
     /*
-    | Queue connection used for image conversions and responsive image
-    | generation jobs. Leave null to use the application's default connection.
+    | Queue connection (a key of config/queue.php `connections`) used for
+    | image conversions and responsive image generation jobs. Leave null to
+    | use the application's default connection.
+    |
+    | MEDIAMAN_QUEUE is the deprecated name of this variable and is still read
+    | as a fallback until v4.
     */
 
-    'queue' => env('MEDIAMAN_QUEUE'),
+    'queue_connection' => env('MEDIAMAN_QUEUE_CONNECTION', env('MEDIAMAN_QUEUE')),
+
+    /*
+    | Queue name those jobs are pushed onto, within the connection above.
+    | Leave null to use the connection's default queue (or a Queue::route()
+    | registered by the application). Workers must listen to this queue.
+    */
+
+    'queue_name' => env('MEDIAMAN_QUEUE_NAME'),
 
     /*
     | Default collection assigned to uploads that don't call useCollection().
