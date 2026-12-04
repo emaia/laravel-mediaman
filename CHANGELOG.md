@@ -4,6 +4,10 @@ All notable changes to `emaia/laravel-mediaman` will be documented in this file.
 
 ## [Unreleased]
 
+## [3.4.0] — 2026-12-04
+
+Lets conversion and responsive image jobs run on a dedicated queue, and renames the connection key to match Laravel's vocabulary. See [UPGRADING.md](https://github.com/emaia/laravel-mediaman/blob/main/UPGRADING.md#from-v33-to-v34) for the deprecated `MEDIAMAN_QUEUE` variable.
+
 ### Added
 
 - `mediaman.queue_name` (`MEDIAMAN_QUEUE_NAME`) sets the queue that conversion and responsive image jobs are pushed onto, separately from the connection. It defaults to `null`, which keeps the connection's default queue and leaves application `Queue::route()` rules in effect.
@@ -17,6 +21,8 @@ All notable changes to `emaia/laravel-mediaman` will be documented in this file.
 ### Fixed
 
 - The configuration docs no longer present the connection key as a queue name.
+
+**Full Changelog**: https://github.com/emaia/laravel-mediaman/compare/v3.3.0...v3.4.0
 
 ## [3.3.0] — 2026-12-02
 
