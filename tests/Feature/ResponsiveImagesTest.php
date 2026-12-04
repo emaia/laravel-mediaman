@@ -241,8 +241,8 @@ it('returns empty srcset for non-image media', function () {
     expect($media->getSrcset())->toEqual('');
 });
 
-it('dispatches the job when responsive_images.queue is true', function () {
-    config(['mediaman.responsive_images.queue' => true]);
+it('dispatches the job when responsive_images.queued is true', function () {
+    config(['mediaman.responsive_images.queued' => true]);
     Queue::fake();
 
     $file = UploadedFile::fake()->image('test.jpg', 800, 600);
@@ -253,8 +253,8 @@ it('dispatches the job when responsive_images.queue is true', function () {
     Queue::assertPushed(GenerateResponsiveImages::class);
 });
 
-it('generates synchronously when responsive_images.queue is false', function () {
-    config(['mediaman.responsive_images.queue' => false]);
+it('generates synchronously when responsive_images.queued is false', function () {
+    config(['mediaman.responsive_images.queued' => false]);
 
     $generator = Mockery::mock(ResponsiveImageGenerator::class);
     $generator->shouldReceive('generateResponsiveImages')

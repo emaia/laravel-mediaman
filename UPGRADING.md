@@ -6,6 +6,32 @@ For non-breaking additions, see [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
+## From v3.4 to v3.5
+
+No breaking change. `responsive_images.queue` / `MEDIAMAN_RESPONSIVE_QUEUE` is deprecated in favor of `responsive_images.queued` / `MEDIAMAN_RESPONSIVE_QUEUED`, so that "queue" consistently means a queue name across the config. The old key keeps working until v4; rename it at your convenience:
+
+```dotenv
+# Before
+MEDIAMAN_RESPONSIVE_QUEUE=false
+
+# After
+MEDIAMAN_RESPONSIVE_QUEUED=false
+```
+
+If you published `config/mediaman.php`, rename the key inside `responsive_images` as well:
+
+```php
+// Before
+'queue' => env('MEDIAMAN_RESPONSIVE_QUEUE', true),
+
+// After
+'queued' => env('MEDIAMAN_RESPONSIVE_QUEUED', true),
+```
+
+The `--queue` option of `mediaman:generate-responsive` and `mediaman:generate-conversions` is unchanged.
+
+---
+
 ## From v3.3 to v3.4
 
 No breaking change. `mediaman.queue` / `MEDIAMAN_QUEUE` is deprecated because it selects a queue **connection**, not a queue name. It keeps working until v4; rename it at your convenience:

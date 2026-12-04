@@ -9,6 +9,7 @@ use Emaia\MediaMan\Conversions\ConversionMetadataQuery;
 use Emaia\MediaMan\Models\Media;
 use Emaia\MediaMan\ResponsiveImages\ResponsiveGenerationConfig;
 use Emaia\MediaMan\ResponsiveImages\ResponsiveMetadataQuery;
+use Emaia\MediaMan\Support\QueueConfig;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -144,7 +145,7 @@ class StatsCommand extends Command
 
         $this->statusLine('Enabled', 'info', config('mediaman.responsive_images.enabled', true) ? 'Yes' : 'No');
         $this->statusLine('Auto generate', 'info', config('mediaman.responsive_images.auto_generate', false) ? 'Yes' : 'No');
-        $this->statusLine('Queue', 'info', config('mediaman.responsive_images.queue', true) ? 'Yes' : 'No');
+        $this->statusLine('Queue', 'info', QueueConfig::queuesResponsiveGeneration() ? 'Yes' : 'No');
         $this->statusLine('Quality', 'info', $this->formatQuality(config('mediaman.responsive_images.quality', 85)));
         $this->statusLine('Formats', 'info', implode(', ', config('mediaman.responsive_images.formats', ['webp'])));
         $this->statusLine('Breakpoints', 'info', implode(', ', config('mediaman.responsive_images.breakpoints', [])));

@@ -21,7 +21,7 @@ it('exposes toDisk as a fluent alias for setDisk', function () {
 
 it('dispatches the responsive images job when generateResponsive is called', function () {
     config(['mediaman.responsive_images.enabled' => true]);
-    config(['mediaman.responsive_images.queue' => true]);
+    config(['mediaman.responsive_images.queued' => true]);
     Queue::fake();
 
     $file = UploadedFile::fake()->image('test.jpg', 800, 600);
@@ -34,7 +34,7 @@ it('dispatches the responsive images job when generateResponsive is called', fun
 
 it('auto-generates responsive images when responsive_images.auto_generate is true', function () {
     config(['mediaman.responsive_images.enabled' => true]);
-    config(['mediaman.responsive_images.queue' => true]);
+    config(['mediaman.responsive_images.queued' => true]);
     config(['mediaman.responsive_images.auto_generate' => true]);
     Queue::fake();
 
@@ -55,7 +55,7 @@ it('does not generate responsive images for non-image media', function () {
 });
 
 it('stores breakpoints in responsive options', function () {
-    config(['mediaman.responsive_images.queue' => false]);
+    config(['mediaman.responsive_images.queued' => false]);
 
     $file = UploadedFile::fake()->image('test.jpg', 1600, 1200);
 

@@ -115,7 +115,7 @@ $media->generateResponsiveImages([
 ]);
 ```
 
-Generation is queued by default (controlled by `responsive_images.queue`). Set `MEDIAMAN_RESPONSIVE_QUEUE=false` to generate synchronously.
+Generation is queued by default (controlled by `responsive_images.queued`). Set `MEDIAMAN_RESPONSIVE_QUEUED=false` to generate synchronously.
 
 ## Inspecting variants
 

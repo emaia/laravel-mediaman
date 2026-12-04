@@ -505,7 +505,15 @@ class DoctorCommand extends Command
         );
 
         $autoGenerate = (bool) config('mediaman.responsive_images.auto_generate', false);
-        $queued = (bool) config('mediaman.responsive_images.queue', true);
+        $queued = QueueConfig::queuesResponsiveGeneration();
+
+        if (QueueConfig::usesDeprecatedResponsiveQueueKey()) {
+            $this->statusLine(
+                'Deprecated key',
+                'info',
+                "responsive_images.queue is deprecated — rename it to 'queued' in config/mediaman.php",
+            );
+        }
 
         if ($autoGenerate && $queued) {
             $this->statusLine('Auto-generate responsive', 'warn', 'enabled — ensure a queue worker is running');

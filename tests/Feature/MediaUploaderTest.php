@@ -307,7 +307,7 @@ it('fires MediaUploaded only after the media row is persisted', function () {
 });
 
 it('does not roll back a committed upload when inline responsive generation fails', function () {
-    Config::set('mediaman.responsive_images.queue', false);
+    Config::set('mediaman.responsive_images.queued', false);
 
     $generator = Mockery::mock(ResponsiveImageGenerator::class);
     $generator->shouldReceive('generateResponsiveImages')->andThrow(new RuntimeException('responsive boom'));
