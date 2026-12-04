@@ -4,6 +4,10 @@ All notable changes to `emaia/laravel-mediaman` will be documented in this file.
 
 ## [Unreleased]
 
+## [3.5.0] — 2026-12-04
+
+Renames the responsive generation toggle to `responsive_images.queued`, so "queue" means a queue name across the config. See [UPGRADING.md](https://github.com/emaia/laravel-mediaman/blob/main/UPGRADING.md#from-v34-to-v35) for the deprecated `MEDIAMAN_RESPONSIVE_QUEUE` variable.
+
 ### Added
 
 - `responsive_images.queued` (`MEDIAMAN_RESPONSIVE_QUEUED`) chooses between queued and inline responsive generation.
@@ -12,6 +16,8 @@ All notable changes to `emaia/laravel-mediaman` will be documented in this file.
 ### Deprecated
 
 - `responsive_images.queue` (`MEDIAMAN_RESPONSIVE_QUEUE`) in favor of `responsive_images.queued` (`MEDIAMAN_RESPONSIVE_QUEUED`). It keeps selecting the mode whenever the new key is absent and will be removed in v4.
+
+**Full Changelog**: https://github.com/emaia/laravel-mediaman/compare/v3.4.0...v3.5.0
 
 ## [3.4.0] — 2026-12-04
 
