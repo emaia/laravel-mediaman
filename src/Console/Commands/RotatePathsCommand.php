@@ -157,7 +157,7 @@ class RotatePathsCommand extends Command
 
             $rotationAllowed = $dryRun
                 ? $this->canRotate($media, $generationConfig)
-                : ($claim['status'] ?? null) === self::CLAIMED;
+                : $claim['status'] === self::CLAIMED;
 
             if (! $rotationAllowed) {
                 $this->error(
