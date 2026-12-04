@@ -4,6 +4,15 @@ All notable changes to `emaia/laravel-mediaman` will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `responsive_images.queued` (`MEDIAMAN_RESPONSIVE_QUEUED`) chooses between queued and inline responsive generation.
+- `mediaman:doctor` flags the deprecated responsive queue key.
+
+### Deprecated
+
+- `responsive_images.queue` (`MEDIAMAN_RESPONSIVE_QUEUE`) in favor of `responsive_images.queued` (`MEDIAMAN_RESPONSIVE_QUEUED`). It keeps selecting the mode whenever the new key is absent and will be removed in v4.
+
 ## [3.4.0] — 2026-12-04
 
 Lets conversion and responsive image jobs run on a dedicated queue, and renames the connection key to match Laravel's vocabulary. See [UPGRADING.md](https://github.com/emaia/laravel-mediaman/blob/main/UPGRADING.md#from-v33-to-v34) for the deprecated `MEDIAMAN_QUEUE` variable.

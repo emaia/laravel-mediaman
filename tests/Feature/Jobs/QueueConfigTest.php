@@ -4,6 +4,7 @@ use Emaia\MediaMan\Jobs\GenerateResponsiveImages;
 use Emaia\MediaMan\Jobs\PerformConversions;
 use Emaia\MediaMan\MediaUploader;
 use Emaia\MediaMan\Models\Media;
+use Emaia\MediaMan\Support\QueueConfig;
 use Emaia\MediaMan\Tests\Models\Subject;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Queue\QueueManager;
@@ -97,7 +98,7 @@ it('pushes conversions onto the configured queue when media is attached', functi
 it('pushes responsive generation onto the configured queue', function () {
     Queue::fake();
     Config::set('mediaman.queue_name', 'media');
-    Config::set('mediaman.responsive_images.queue', true);
+    Config::set('mediaman.responsive_images.queued', true);
     $media = MediaUploader::source(UploadedFile::fake()->image('photo.jpg'))->upload();
 
     $media->generateResponsiveImages();
@@ -149,5 +150,62 @@ it('reads the deprecated MEDIAMAN_QUEUE variable when MEDIAMAN_QUEUE_CONNECTION 
     } finally {
         putenv('MEDIAMAN_QUEUE');
         putenv('MEDIAMAN_QUEUE_CONNECTION');
+    }
+});
+
+it('queues responsive generation by default', function () {
+    expect(config('mediaman.responsive_images.queued'))->toBeTrue()
+        ->and(QueueConfig::queuesResponsiveGeneration())->toBeTrue()
+        ->and(QueueConfig::usesDeprecatedResponsiveQueueKey())->toBeFalse();
+});
+
+it('generates responsive images inline when queued is false', function () {
+    Queue::fake();
+    Config::set('mediaman.responsive_images.queued', false);
+    $media = MediaUploader::source(UploadedFile::fake()->image('photo.jpg', 800, 600))->upload();
+
+    $media->generateResponsiveImages();
+
+    Queue::assertNotPushed(GenerateResponsiveImages::class);
+    expect($media->fresh()->hasResponsiveImages())->toBeTrue();
+});
+
+it('falls back to the deprecated responsive queue key from a published config', function () {
+    Queue::fake();
+    Config::set('mediaman.responsive_images', ['queue' => false] + array_diff_key(
+        config('mediaman.responsive_images'),
+        ['queued' => true],
+    ));
+    $media = MediaUploader::source(UploadedFile::fake()->image('photo.jpg', 800, 600))->upload();
+
+    $media->generateResponsiveImages();
+
+    Queue::assertNotPushed(GenerateResponsiveImages::class);
+    expect(QueueConfig::queuesResponsiveGeneration())->toBeFalse()
+        ->and(QueueConfig::usesDeprecatedResponsiveQueueKey())->toBeTrue();
+});
+
+it('prefers queued over the deprecated responsive queue key', function () {
+    Config::set('mediaman.responsive_images.queued', true);
+    Config::set('mediaman.responsive_images.queue', false);
+
+    expect(QueueConfig::queuesResponsiveGeneration())->toBeTrue()
+        ->and(QueueConfig::usesDeprecatedResponsiveQueueKey())->toBeFalse();
+});
+
+it('reads the deprecated MEDIAMAN_RESPONSIVE_QUEUE variable when MEDIAMAN_RESPONSIVE_QUEUED is absent', function () {
+    $load = fn () => (require __DIR__.'/../../../config/mediaman.php')['responsive_images']['queued'];
+
+    try {
+        expect($load())->toBeTrue();
+
+        putenv('MEDIAMAN_RESPONSIVE_QUEUE=false');
+        expect($load())->toBeFalse();
+
+        putenv('MEDIAMAN_RESPONSIVE_QUEUED=true');
+        expect($load())->toBeTrue();
+    } finally {
+        putenv('MEDIAMAN_RESPONSIVE_QUEUE');
+        putenv('MEDIAMAN_RESPONSIVE_QUEUED');
     }
 });

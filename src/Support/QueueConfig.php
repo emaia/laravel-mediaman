@@ -5,10 +5,10 @@ namespace Emaia\MediaMan\Support;
 use function Illuminate\Support\enum_value;
 
 /**
- * Resolve where MediaMan's image jobs are queued.
+ * Resolve whether and where MediaMan's image jobs are queued.
  *
- * Blank values resolve to null so the job leaves the setting unset and Laravel's
- * defaults, including application Queue::route() rules, still apply.
+ * Blank connection and queue names resolve to null so the job leaves the setting
+ * unset and Laravel's defaults, including application Queue::route() rules, still apply.
  */
 final class QueueConfig
 {
@@ -33,6 +33,28 @@ final class QueueConfig
     {
         return self::filled(config('mediaman.queue_connection')) === null
             && self::filled(config('mediaman.queue')) !== null;
+    }
+
+    /**
+     * Determine whether responsive generation runs as a queued job instead of inline.
+     *
+     * Falls back to the deprecated `responsive_images.queue` key, which published configs
+     * keep because Laravel merges package config one level deep only.
+     */
+    public static function queuesResponsiveGeneration(): bool
+    {
+        return (bool) (config('mediaman.responsive_images.queued')
+            ?? config('mediaman.responsive_images.queue')
+            ?? true);
+    }
+
+    /**
+     * Determine whether the responsive toggle comes only from the deprecated `responsive_images.queue` key.
+     */
+    public static function usesDeprecatedResponsiveQueueKey(): bool
+    {
+        return config('mediaman.responsive_images.queued') === null
+            && config('mediaman.responsive_images.queue') !== null;
     }
 
     private static function filled(mixed $value): ?string

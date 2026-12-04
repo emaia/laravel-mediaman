@@ -7,6 +7,7 @@ use Emaia\MediaMan\Enums\MediaType;
 use Emaia\MediaMan\Jobs\GenerateResponsiveImages;
 use Emaia\MediaMan\Models\Media;
 use Emaia\MediaMan\ResponsiveImages\ResponsiveImageGenerator;
+use Emaia\MediaMan\Support\QueueConfig;
 use Exception;
 use Illuminate\Support\Collection as BaseCollection;
 use Illuminate\Support\Facades\Log;
@@ -16,7 +17,7 @@ trait ResponsiveImages
 {
     public function generateResponsiveImages(array $options = []): self
     {
-        if (config('mediaman.responsive_images.queue', true)) {
+        if (QueueConfig::queuesResponsiveGeneration()) {
             GenerateResponsiveImages::dispatch($this, $options);
         } else {
             app(ResponsiveImageGenerator::class)

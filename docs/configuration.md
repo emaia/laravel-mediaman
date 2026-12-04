@@ -287,7 +287,7 @@ Responsive images are **opt-in** — no variants are generated unless you call `
 'responsive_images' => [
     'enabled'          => env('MEDIAMAN_RESPONSIVE_ENABLED', true),
     'auto_generate'    => env('MEDIAMAN_RESPONSIVE_AUTO_GENERATE', false),
-    'queue'            => env('MEDIAMAN_RESPONSIVE_QUEUE', true),
+    'queued'           => env('MEDIAMAN_RESPONSIVE_QUEUED', true),
     'disk'             => env('MEDIAMAN_RESPONSIVE_DISK'),
     'versioning'       => env('MEDIAMAN_RESPONSIVE_VERSIONING', false),
     'version_retention_days' => env('MEDIAMAN_RESPONSIVE_VERSION_RETENTION_DAYS', 7),
@@ -312,7 +312,7 @@ Responsive images are **opt-in** — no variants are generated unless you call `
 |-------------------------------------------|--------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `enabled`                                 | `true`                         | Kill-switch. When `false`, explicit `generateResponsive()` no-ops.                                                                                                                                                              |
 | `auto_generate`                           | `false`                        | Automatically generate on every image upload.                                                                                                                                                                                   |
-| `queue`                                   | `true`                         | Queue generation jobs instead of processing inline.                                                                                                                                                                             |
+| `queued`                                  | `true`                         | Queue generation jobs instead of processing inline. Replaces the deprecated `queue` key (`MEDIAMAN_RESPONSIVE_QUEUE`), still read as a fallback until v4.                                                                       |
 | `disk`                                    | `null` (media's own disk)      | Disk for generated responsive variants. Same hot/cold tiering as `conversions.disk`. See [Responsive images → Responsive disk](responsive-images.md#responsive-disk).                                                           |
 | `versioning`                              | `false`                        | `false` preserves legacy stable paths; `'generation'` writes every complete run beneath a unique ULID directory.                                                                                                                |
 | `version_retention_days`                  | `7`                            | Minimum age before an inactive generation is eligible for explicit pruning. Active generations are always protected.                                                                                                           |
@@ -516,7 +516,7 @@ Every key from `config/mediaman.php` in a single table. The prose sections above
 | `conversions.disk`                                          | `string\|null`                        | `null` (media's own disk)                      | `MEDIAMAN_CONVERSIONS_DISK`         | [Conversions disk](#conversions-disk)                                 |
 | `responsive_images.enabled`                                 | `bool`                                | `true`                                         | `MEDIAMAN_RESPONSIVE_ENABLED`       | [Responsive images](#responsive-images)                               |
 | `responsive_images.auto_generate`                           | `bool`                                | `false`                                        | `MEDIAMAN_RESPONSIVE_AUTO_GENERATE` | [Responsive images](#responsive-images)                               |
-| `responsive_images.queue`                                   | `bool`                                | `true`                                         | `MEDIAMAN_RESPONSIVE_QUEUE`         | [Responsive images](#responsive-images)                               |
+| `responsive_images.queued`                                  | `bool`                                | `true`                                         | `MEDIAMAN_RESPONSIVE_QUEUED`        | [Responsive images](#responsive-images)                               |
 | `responsive_images.disk`                                    | `string\|null`                        | `null` (media's own disk)                      | `MEDIAMAN_RESPONSIVE_DISK`          | [Responsive images](#responsive-images)                               |
 | `responsive_images.versioning`                              | `false\|'generation'`                 | `false`                                        | `MEDIAMAN_RESPONSIVE_VERSIONING`    | [Responsive images](#responsive-images)                               |
 | `responsive_images.version_retention_days`                  | `int`                                  | `7`                                            | `MEDIAMAN_RESPONSIVE_VERSION_RETENTION_DAYS` | [Responsive images](#responsive-images)                    |

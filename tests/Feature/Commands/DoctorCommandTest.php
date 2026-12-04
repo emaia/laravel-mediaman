@@ -287,7 +287,7 @@ it('confirms the disk probe round-trip on the default disk', function () {
 
 it('warns when auto_generate is enabled together with the queue', function () {
     Config::set('mediaman.responsive_images.auto_generate', true);
-    Config::set('mediaman.responsive_images.queue', true);
+    Config::set('mediaman.responsive_images.queued', true);
 
     $this->artisan('mediaman:doctor')
         ->expectsOutputToContain('ensure a queue worker is running')
@@ -296,7 +296,7 @@ it('warns when auto_generate is enabled together with the queue', function () {
 
 it('marks auto_generate as synchronous when queue is disabled', function () {
     Config::set('mediaman.responsive_images.auto_generate', true);
-    Config::set('mediaman.responsive_images.queue', false);
+    Config::set('mediaman.responsive_images.queued', false);
 
     $this->artisan('mediaman:doctor')
         ->expectsOutputToContain('synchronous, no worker required')
@@ -563,4 +563,15 @@ it('flags the deprecated queue key when it alone sets the connection', function 
     expect(captureDoctorOutput())
         ->toContain("'redis'")
         ->toContain('mediaman.queue is deprecated');
+});
+
+it('flags the deprecated responsive queue key when it alone sets the toggle', function () {
+    Config::set('mediaman.responsive_images.queued', null);
+    Config::set('mediaman.responsive_images.queue', false);
+
+    expect(captureDoctorOutput())->toContain('responsive_images.queue is deprecated');
+});
+
+it('does not flag the responsive queue toggle when queued is set', function () {
+    expect(captureDoctorOutput())->not->toContain('responsive_images.queue is deprecated');
 });

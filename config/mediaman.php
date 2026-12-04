@@ -312,9 +312,12 @@ return [
         /*
         | Run generation as a queued job (true) or inline during the request
         | (false). Inline is convenient for local dev but blocks the response.
+        |
+        | MEDIAMAN_RESPONSIVE_QUEUE is the deprecated name of this variable and
+        | is still read as a fallback until v4.
         */
 
-        'queue' => env('MEDIAMAN_RESPONSIVE_QUEUE', true),
+        'queued' => env('MEDIAMAN_RESPONSIVE_QUEUED', env('MEDIAMAN_RESPONSIVE_QUEUE', true)),
 
         /*
         | Disk for generated responsive variants. When null, variants share
